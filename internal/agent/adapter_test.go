@@ -24,7 +24,7 @@ func TestCodexAdapterCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(resume.Args, []string{"resume", "codex-session", "continue"}) {
+	if !reflect.DeepEqual(resume.Args, []string{"exec", "resume", "codex-session", "--json", "continue"}) {
 		t.Fatalf("unexpected resume args %#v", resume.Args)
 	}
 }

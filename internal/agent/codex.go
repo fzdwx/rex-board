@@ -30,7 +30,7 @@ func (adapter CodexAdapter) ResumeCommand(_ context.Context, request ResumeReque
 	if strings.TrimSpace(request.ProviderSessionID) == "" {
 		return Command{}, fmt.Errorf("provider session id is required")
 	}
-	args := []string{"resume", request.ProviderSessionID}
+	args := []string{"exec", "resume", request.ProviderSessionID, "--json"}
 	if strings.TrimSpace(request.Prompt) != "" {
 		args = append(args, request.Prompt)
 	}

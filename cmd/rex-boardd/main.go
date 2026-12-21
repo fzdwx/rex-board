@@ -6,9 +6,11 @@ import (
 	"flag"
 	"log"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 
+	"github.com/fzdwx/rex-board/internal/httpapi"
 	"github.com/fzdwx/rex-board/internal/storage"
 )
 
@@ -26,6 +28,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	host, _ := os.Hostname()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(response http.ResponseWriter, _ *http.Request) {
 		response.Header().Set("Content-Type", "application/json")
@@ -36,13 +39,14 @@ func main() {
 		}
 		_ = json.NewEncoder(response).Encode(map[string]string{"status": "ok", "database": "ok"})
 	})
-	mux.HandleFunc("GET /", func(response http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /{$}", func(response http.ResponseWriter, _ *http.Request) {
 		response.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(response).Encode(map[string]string{
 			"service": "rex-boardd",
 			"status":  "ready",
 		})
 	})
+	mux.Handle("/", (&httpapi.Server{Store: store, Host: host}).Handler())
 
 	log.Printf("rex-boardd listening on %s", *address)
 	server := &http.Server{Addr: *address, Handler: mux}
