@@ -57,6 +57,7 @@ type blockFlavor struct {
 	Flavor        string          `json:"flavor"`
 	Title         string          `json:"title"`
 	Description   string          `json:"description"`
+	UI            []string        `json:"ui,omitempty"`
 	OptionsSchema json.RawMessage `json:"options_schema"`
 }
 
@@ -99,11 +100,35 @@ type blockCallMessage struct {
 type blockSnapshotMessage struct {
 	ID      uint64 `json:"id"`
 	BlockID string `json:"block_id"`
+	Dir     string `json:"dir"`
 }
 
 type blockCloseMessage struct {
 	ID      uint64 `json:"id"`
 	BlockID string `json:"block_id"`
+}
+
+type terminalOpenMessage struct {
+	Type     string       `json:"type"`
+	ID       uint64       `json:"id,omitempty"`
+	BlockID  string       `json:"block_id"`
+	StreamID uint64       `json:"stream_id"`
+	Token    string       `json:"token"`
+	Size     terminalSize `json:"size"`
+	Env      []string     `json:"env,omitempty"`
+}
+
+type terminalSize struct {
+	Columns    uint32 `json:"columns"`
+	Rows       uint32 `json:"rows"`
+	CellWidth  uint32 `json:"cell_width"`
+	CellHeight uint32 `json:"cell_height"`
+}
+
+type dataStreamMessage struct {
+	Type     string `json:"type"`
+	BlockID  string `json:"block_id"`
+	StreamID uint64 `json:"stream_id"`
 }
 
 type blockEventMessage struct {

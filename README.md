@@ -17,7 +17,9 @@ Rex 看板系统的独立服务，从零开始实现。
 
 Block Plugin 的 creator 是 `com.fzdwx.rex-board`，flavor 是 `com.fzdwx.rex-board.board`。它实现了 Rex 的 JSONL 插件控制协议，支持 block 创建、恢复、事件 ack、heartbeat、调用、快照和关闭。Block 的 `snapshot`、`board` 方法会读取 `rex-boardd` 的 `/api/board`，返回任务、运行记录、agent runtime 和 runtime session。
 
-当前 flavor 提供控制面和结构化 board snapshot。Rex data socket 的终端流 UI 还没有接入，因此 flavor 暂时没有声明 terminal UI。
+当前 flavor 同时提供控制面和 Rex terminal UI。Rex 打开 block 的 terminal stream 后，插件通过 Rex plugin data endpoint 持续发送看板终端画面。画面包含任务状态、关联的 runtime 和 provider session。
+
+插件会把 block options 写入 Rex 提供的 snapshot 目录，并在 block restore 时读取。这样 block 重启后仍能使用原来的 `api_url` 配置。
 
 ## 运行
 
@@ -54,6 +56,7 @@ rex.plugin {
 rex block types --json
 rex block new com.fzdwx.rex-board.board --json
 rex block call -b BLOCK_ID snapshot '{}'
+rex capture -b BLOCK_ID --trim --unwrap
 ```
 
 ## 目录结构
