@@ -1,31 +1,56 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"log"
 	"net/http"
+	"os/signal"
+	"syscall"
+
+	"github.com/fzdwx/rex-board/internal/storage"
 )
 
 func main() {
 	address := flag.String("addr", "127.0.0.1:4318", "HTTP listen address")
+	databasePath := flag.String("db", "data/rex-board.sqlite", "SQLite database path")
 	flag.Parse()
+
+	store, err := storage.Open(*databasePath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer store.Close()
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(response http.ResponseWriter, _ *http.Request) {
 		response.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(response).Encode(map[string]string{"status": "ok"})
+		if err := store.Ping(context.Background()); err != nil {
+			response.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(response).Encode(map[string]string{"status": "error", "database": "unavailable"})
+			return
+		}
+		_ = json.NewEncoder(response).Encode(map[string]string{"status": "ok", "database": "ok"})
 	})
 	mux.HandleFunc("GET /", func(response http.ResponseWriter, _ *http.Request) {
 		response.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(response).Encode(map[string]string{
 			"service": "rex-boardd",
-			"status":  "scaffold",
+			"status":  "ready",
 		})
 	})
 
 	log.Printf("rex-boardd listening on %s", *address)
-	if err := http.ListenAndServe(*address, mux); err != nil {
+	server := &http.Server{Addr: *address, Handler: mux}
+	go func() {
+		<-ctx.Done()
+		_ = server.Shutdown(context.Background())
+	}()
+	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
 }
