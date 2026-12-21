@@ -83,3 +83,14 @@ type TaskRun struct {
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 	CreatedAt  time.Time  `json:"created_at"`
 }
+
+type TaskRunEvent struct {
+	ID                int64     `json:"id"`
+	RunID             string    `json:"run_id"`
+	Sequence          int       `json:"sequence"`
+	Type              string    `json:"type"`
+	RawJSON           string    `json:"raw_json,omitempty"`
+	Text              string    `json:"text,omitempty"`
+	ProviderSessionID string    `json:"provider_session_id,omitempty"`
+	CreatedAt         time.Time `json:"created_at"`
+}

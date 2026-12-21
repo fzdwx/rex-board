@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fzdwx/rex-board/internal/agent"
@@ -14,18 +15,28 @@ import (
 )
 
 type Server struct {
-	Store  *storage.Store
-	Runner agent.Runner
-	Host   string
+	Store      *storage.Store
+	Runner     agent.Runner
+	Host       string
+	mu         sync.Mutex
+	activeRuns map[string]context.CancelFunc
 }
 
 func (server *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/runtimes", server.createRuntime)
+	mux.HandleFunc("GET /api/runtimes", server.listRuntimes)
+	mux.HandleFunc("GET /api/runtimes/{runtimeID}", server.getRuntime)
+	mux.HandleFunc("GET /api/sessions", server.listSessions)
+	mux.HandleFunc("GET /api/sessions/{sessionID}", server.getSession)
 	mux.HandleFunc("POST /api/tasks", server.createTask)
+	mux.HandleFunc("GET /api/tasks", server.listTasks)
+	mux.HandleFunc("GET /api/board", server.getBoard)
 	mux.HandleFunc("POST /api/tasks/{taskID}/runs", server.createRun)
 	mux.HandleFunc("GET /api/tasks/{taskID}/runs", server.listRuns)
 	mux.HandleFunc("GET /api/runs/{runID}", server.getRun)
+	mux.HandleFunc("GET /api/runs/{runID}/events", server.listRunEvents)
+	mux.HandleFunc("POST /api/runs/{runID}/cancel", server.cancelRun)
 	return mux
 }
 
@@ -82,6 +93,63 @@ func (server *Server) createTask(response http.ResponseWriter, request *http.Req
 	writeJSON(response, http.StatusCreated, task)
 }
 
+func (server *Server) listTasks(response http.ResponseWriter, request *http.Request) {
+	tasks, err := server.Store.ListTasks(request.Context())
+	if err != nil {
+		writeError(response, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(response, http.StatusOK, tasks)
+}
+
+type boardTask struct {
+	domain.Task
+	Runs []domain.TaskRun `json:"runs"`
+}
+
+type boardSnapshot struct {
+	GeneratedAt time.Time               `json:"generated_at"`
+	Tasks       []boardTask             `json:"tasks"`
+	Runtimes    []domain.AgentRuntime   `json:"runtimes"`
+	Sessions    []domain.RuntimeSession `json:"sessions"`
+}
+
+func (server *Server) getBoard(response http.ResponseWriter, request *http.Request) {
+	tasks, err := server.Store.ListTasks(request.Context())
+	if err != nil {
+		writeError(response, http.StatusInternalServerError, err.Error())
+		return
+	}
+	board := boardSnapshot{
+		GeneratedAt: time.Now().UTC(),
+		Tasks:       make([]boardTask, 0, len(tasks)),
+		Runtimes:    make([]domain.AgentRuntime, 0),
+		Sessions:    make([]domain.RuntimeSession, 0),
+	}
+	for _, task := range tasks {
+		runs, runErr := server.Store.ListTaskRuns(request.Context(), task.ID)
+		if runErr != nil {
+			writeError(response, http.StatusInternalServerError, runErr.Error())
+			return
+		}
+		if runs == nil {
+			runs = make([]domain.TaskRun, 0)
+		}
+		board.Tasks = append(board.Tasks, boardTask{Task: task, Runs: runs})
+	}
+	board.Runtimes, err = server.Store.ListRuntimes(request.Context())
+	if err != nil {
+		writeError(response, http.StatusInternalServerError, err.Error())
+		return
+	}
+	board.Sessions, err = server.Store.ListSessions(request.Context(), "")
+	if err != nil {
+		writeError(response, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(response, http.StatusOK, board)
+}
+
 type runInput struct {
 	RuntimeID string `json:"runtime_id"`
 	SessionID string `json:"session_id"`
@@ -128,30 +196,97 @@ func (server *Server) createRun(response http.ResponseWriter, request *http.Requ
 		writeError(response, http.StatusInternalServerError, err.Error())
 		return
 	}
-	go server.executeRun(run, runtime, existingSession)
+	run.Status = domain.RunStatusRunning
+	server.startRun(run, runtime, existingSession)
 	writeJSON(response, http.StatusAccepted, run)
 }
 
-func (server *Server) executeRun(run domain.TaskRun, runtime domain.AgentRuntime, existingSession *domain.RuntimeSession) {
-	ctx := context.Background()
-	result, err := server.Runner.Execute(ctx, agent.ExecutionRequest{Runtime: runtime, ExistingSession: existingSession, Prompt: run.Prompt})
+func (server *Server) startRun(run domain.TaskRun, runtime domain.AgentRuntime, existingSession *domain.RuntimeSession) {
+	ctx, cancel := context.WithCancel(context.Background())
+	server.mu.Lock()
+	if server.activeRuns == nil {
+		server.activeRuns = make(map[string]context.CancelFunc)
+	}
+	server.activeRuns[run.ID] = cancel
+	server.mu.Unlock()
+	go server.executeRun(ctx, run, runtime, existingSession)
+}
+
+func (server *Server) executeRun(ctx context.Context, run domain.TaskRun, runtime domain.AgentRuntime, existingSession *domain.RuntimeSession) {
+	defer server.removeActiveRun(run.ID)
+	result, err := server.Runner.ExecuteWithEvents(ctx, agent.ExecutionRequest{Runtime: runtime, ExistingSession: existingSession, Prompt: run.Prompt}, func(event agent.Event) {
+		_, _ = server.Store.RecordRunEvent(context.Background(), domain.TaskRunEvent{
+			RunID: run.ID, Sequence: event.Sequence, Type: event.Type, RawJSON: event.RawJSON,
+			Text: event.Text, ProviderSessionID: event.ProviderSessionID,
+		})
+	})
 	if result.ProviderSessionID != "" {
-		session := domain.RuntimeSession{RuntimeID: runtime.ID, ProviderSessionID: result.ProviderSessionID, Workspace: runtime.Workspace, Status: domain.SessionStatusIdle}
+		status := domain.SessionStatusIdle
+		if err != nil && !errors.Is(err, context.Canceled) {
+			status = domain.SessionStatusError
+		}
+		session := domain.RuntimeSession{RuntimeID: runtime.ID, ProviderSessionID: result.ProviderSessionID, Workspace: runtime.Workspace, Status: status}
 		if existingSession != nil {
 			session.ID = existingSession.ID
 			session.StartedAt = existingSession.StartedAt
 		}
-		if saved, saveErr := server.Store.UpsertSession(ctx, session); saveErr == nil {
-			_ = server.Store.AssignRunSession(ctx, run.ID, saved.ID)
+		if saved, saveErr := server.Store.UpsertSession(context.Background(), session); saveErr == nil {
+			_ = server.Store.AssignRunSession(context.Background(), run.ID, saved.ID)
 		}
 	}
 	status := domain.RunStatusSuccess
 	errorText := ""
 	if err != nil {
-		status = domain.RunStatusFailed
-		errorText = err.Error()
+		if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+			status = domain.RunStatusCanceled
+		} else {
+			status = domain.RunStatusFailed
+			errorText = err.Error()
+		}
 	}
-	_ = server.Store.FinishRun(ctx, run.ID, status, result.ResultText, errorText, time.Now().UTC())
+	_ = server.Store.FinishRun(context.Background(), run.ID, status, result.ResultText, errorText, time.Now().UTC())
+}
+
+func (server *Server) removeActiveRun(runID string) {
+	server.mu.Lock()
+	delete(server.activeRuns, runID)
+	server.mu.Unlock()
+}
+
+func (server *Server) listRuntimes(response http.ResponseWriter, request *http.Request) {
+	runtimes, err := server.Store.ListRuntimes(request.Context())
+	if err != nil {
+		writeError(response, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(response, http.StatusOK, runtimes)
+}
+
+func (server *Server) getRuntime(response http.ResponseWriter, request *http.Request) {
+	runtime, err := server.Store.GetRuntime(request.Context(), request.PathValue("runtimeID"))
+	if err != nil {
+		writeError(response, http.StatusNotFound, "runtime not found")
+		return
+	}
+	writeJSON(response, http.StatusOK, runtime)
+}
+
+func (server *Server) listSessions(response http.ResponseWriter, request *http.Request) {
+	sessions, err := server.Store.ListSessions(request.Context(), request.URL.Query().Get("runtime_id"))
+	if err != nil {
+		writeError(response, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(response, http.StatusOK, sessions)
+}
+
+func (server *Server) getSession(response http.ResponseWriter, request *http.Request) {
+	session, err := server.Store.GetSession(request.Context(), request.PathValue("sessionID"))
+	if err != nil {
+		writeError(response, http.StatusNotFound, "session not found")
+		return
+	}
+	writeJSON(response, http.StatusOK, session)
 }
 
 func (server *Server) listRuns(response http.ResponseWriter, request *http.Request) {
@@ -170,6 +305,37 @@ func (server *Server) getRun(response http.ResponseWriter, request *http.Request
 		return
 	}
 	writeJSON(response, http.StatusOK, run)
+}
+
+func (server *Server) listRunEvents(response http.ResponseWriter, request *http.Request) {
+	events, err := server.Store.ListRunEvents(request.Context(), request.PathValue("runID"))
+	if err != nil {
+		writeError(response, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(response, http.StatusOK, events)
+}
+
+func (server *Server) cancelRun(response http.ResponseWriter, request *http.Request) {
+	runID := request.PathValue("runID")
+	run, err := server.Store.GetRun(request.Context(), runID)
+	if err != nil {
+		writeError(response, http.StatusNotFound, "run not found")
+		return
+	}
+	if run.Status == domain.RunStatusSuccess || run.Status == domain.RunStatusFailed || run.Status == domain.RunStatusCanceled {
+		writeError(response, http.StatusConflict, "run has already finished")
+		return
+	}
+	server.mu.Lock()
+	cancel, active := server.activeRuns[runID]
+	server.mu.Unlock()
+	if !active {
+		writeError(response, http.StatusConflict, "run is not active")
+		return
+	}
+	cancel()
+	writeJSON(response, http.StatusAccepted, map[string]string{"run_id": runID, "status": string(domain.RunStatusCanceled)})
 }
 
 func decodeJSON(response http.ResponseWriter, request *http.Request, target any) bool {

@@ -23,9 +23,21 @@ type ExecutionResult struct {
 	ResultText        string
 }
 
+type Event struct {
+	Sequence          int
+	Type              string
+	RawJSON           string
+	Text              string
+	ProviderSessionID string
+}
+
 type Runner struct{}
 
 func (Runner) Execute(ctx context.Context, request ExecutionRequest) (ExecutionResult, error) {
+	return (Runner{}).ExecuteWithEvents(ctx, request, nil)
+}
+
+func (Runner) ExecuteWithEvents(ctx context.Context, request ExecutionRequest, onEvent func(Event)) (ExecutionResult, error) {
 	adapter, err := AdapterFor(request.Runtime.Provider, request.Runtime.Executable)
 	if err != nil {
 		return ExecutionResult{}, err
@@ -58,6 +70,7 @@ func (Runner) Execute(ctx context.Context, request ExecutionRequest) (ExecutionR
 	}
 
 	result := ExecutionResult{}
+	sequence := 0
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	for scanner.Scan() {
@@ -65,12 +78,24 @@ func (Runner) Execute(ctx context.Context, request ExecutionRequest) (ExecutionR
 		if line == "" {
 			continue
 		}
-		result = mergeEvent(result, request.Runtime.Provider, line)
+		sequence++
+		var event Event
+		result, event = mergeEvent(result, request.Runtime.Provider, line)
+		event.Sequence = sequence
+		if onEvent != nil {
+			onEvent(event)
+		}
 	}
 	if err := scanner.Err(); err != nil {
+		if ctx.Err() != nil {
+			return result, ctx.Err()
+		}
 		return ExecutionResult{}, fmt.Errorf("read agent output: %w", err)
 	}
 	if err := process.Wait(); err != nil {
+		if ctx.Err() != nil {
+			return result, ctx.Err()
+		}
 		message := strings.TrimSpace(stderr.String())
 		if message == "" {
 			message = err.Error()
@@ -83,18 +108,26 @@ func (Runner) Execute(ctx context.Context, request ExecutionRequest) (ExecutionR
 	return result, nil
 }
 
-func mergeEvent(result ExecutionResult, provider domain.RuntimeProvider, line string) ExecutionResult {
+func mergeEvent(result ExecutionResult, provider domain.RuntimeProvider, line string) (ExecutionResult, Event) {
+	eventResult := Event{RawJSON: line}
 	var event map[string]any
 	if json.Unmarshal([]byte(line), &event) != nil {
 		if result.ResultText == "" {
 			result.ResultText = line
 		}
-		return result
+		eventResult.Type = "text"
+		eventResult.Text = line
+		return result, eventResult
+	}
+	eventResult.Type, _ = event["type"].(string)
+	if eventResult.Type == "" {
+		eventResult.Type = "json"
 	}
 
 	for _, key := range []string{"thread_id", "conversation_id", "session_id"} {
 		if value, ok := event[key].(string); ok && value != "" {
 			result.ProviderSessionID = value
+			eventResult.ProviderSessionID = value
 			break
 		}
 	}
@@ -103,12 +136,19 @@ func mergeEvent(result ExecutionResult, provider domain.RuntimeProvider, line st
 			if itemType, _ := item["type"].(string); itemType == "agent_message" {
 				if text, _ := item["text"].(string); text != "" {
 					result.ResultText = text
+					eventResult.Text = text
 				}
 			}
 		}
 	}
 	if response, ok := event["response"].(string); ok && response != "" {
 		result.ResultText = response
+		eventResult.Text = response
 	}
-	return result
+	if eventResult.Text == "" {
+		if text, ok := event["text"].(string); ok {
+			eventResult.Text = text
+		}
+	}
+	return result, eventResult
 }

@@ -107,6 +107,36 @@ func (store *Store) GetRuntime(ctx context.Context, id string) (domain.AgentRunt
 	return runtime, err
 }
 
+func (store *Store) ListRuntimes(ctx context.Context) ([]domain.AgentRuntime, error) {
+	rows, err := store.database.QueryContext(ctx, `SELECT id, provider, name, executable, version, workspace, host, capabilities_json, status, created_at, updated_at FROM agent_runtimes ORDER BY name, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var runtimes []domain.AgentRuntime
+	for rows.Next() {
+		var runtime domain.AgentRuntime
+		var capabilities, createdAt, updatedAt string
+		if err := rows.Scan(&runtime.ID, &runtime.Provider, &runtime.Name, &runtime.Executable, &runtime.Version, &runtime.Workspace, &runtime.Host, &capabilities, &runtime.Status, &createdAt, &updatedAt); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(capabilities), &runtime.Capabilities); err != nil {
+			return nil, err
+		}
+		var err error
+		runtime.CreatedAt, err = time.Parse(time.RFC3339Nano, createdAt)
+		if err != nil {
+			return nil, err
+		}
+		runtime.UpdatedAt, err = time.Parse(time.RFC3339Nano, updatedAt)
+		if err != nil {
+			return nil, err
+		}
+		runtimes = append(runtimes, runtime)
+	}
+	return runtimes, rows.Err()
+}
+
 func (store *Store) UpsertSession(ctx context.Context, session domain.RuntimeSession) (domain.RuntimeSession, error) {
 	now := time.Now().UTC()
 	if session.ID == "" {
@@ -175,6 +205,51 @@ func (store *Store) GetSession(ctx context.Context, id string) (domain.RuntimeSe
 	return session, nil
 }
 
+func (store *Store) ListSessions(ctx context.Context, runtimeID string) ([]domain.RuntimeSession, error) {
+	query := `SELECT id, runtime_id, provider_session_id, title, workspace, status, metadata_json, started_at, last_seen_at, ended_at FROM runtime_sessions`
+	args := []any{}
+	if runtimeID != "" {
+		query += ` WHERE runtime_id = ?`
+		args = append(args, runtimeID)
+	}
+	query += ` ORDER BY last_seen_at DESC, id`
+	rows, err := store.database.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var sessions []domain.RuntimeSession
+	for rows.Next() {
+		var session domain.RuntimeSession
+		var metadata, startedAt, lastSeenAt string
+		var endedAt sql.NullString
+		if err := rows.Scan(&session.ID, &session.RuntimeID, &session.ProviderSessionID, &session.Title, &session.Workspace, &session.Status, &metadata, &startedAt, &lastSeenAt, &endedAt); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(metadata), &session.Metadata); err != nil {
+			return nil, err
+		}
+		var err error
+		session.StartedAt, err = time.Parse(time.RFC3339Nano, startedAt)
+		if err != nil {
+			return nil, err
+		}
+		session.LastSeenAt, err = time.Parse(time.RFC3339Nano, lastSeenAt)
+		if err != nil {
+			return nil, err
+		}
+		if endedAt.Valid {
+			parsed, err := time.Parse(time.RFC3339Nano, endedAt.String)
+			if err != nil {
+				return nil, err
+			}
+			session.EndedAt = &parsed
+		}
+		sessions = append(sessions, session)
+	}
+	return sessions, rows.Err()
+}
+
 func (store *Store) CreateTask(ctx context.Context, task domain.Task) (domain.Task, error) {
 	now := time.Now().UTC()
 	if task.ID == "" {
@@ -189,6 +264,33 @@ func (store *Store) CreateTask(ctx context.Context, task domain.Task) (domain.Ta
 		return domain.Task{}, fmt.Errorf("save task: %w", err)
 	}
 	return task, nil
+}
+
+func (store *Store) ListTasks(ctx context.Context) ([]domain.Task, error) {
+	rows, err := store.database.QueryContext(ctx, `SELECT id, title, description, created_at, updated_at FROM tasks ORDER BY updated_at DESC, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var tasks []domain.Task
+	for rows.Next() {
+		var task domain.Task
+		var createdAt, updatedAt string
+		if err := rows.Scan(&task.ID, &task.Title, &task.Description, &createdAt, &updatedAt); err != nil {
+			return nil, err
+		}
+		var parseErr error
+		task.CreatedAt, parseErr = time.Parse(time.RFC3339Nano, createdAt)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		task.UpdatedAt, parseErr = time.Parse(time.RFC3339Nano, updatedAt)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		tasks = append(tasks, task)
+	}
+	return tasks, rows.Err()
 }
 
 func (store *Store) CreateRun(ctx context.Context, run domain.TaskRun) (domain.TaskRun, error) {
@@ -221,6 +323,53 @@ func (store *Store) AssignRunSession(ctx context.Context, runID, sessionID strin
 func (store *Store) FinishRun(ctx context.Context, id string, status domain.RunStatus, resultText, errorText string, finishedAt time.Time) error {
 	_, err := store.database.ExecContext(ctx, `UPDATE task_runs SET status = ?, result_text = ?, error_text = ?, finished_at = ? WHERE id = ?`, status, resultText, errorText, finishedAt.Format(time.RFC3339Nano), id)
 	return err
+}
+
+func (store *Store) RecordRunEvent(ctx context.Context, event domain.TaskRunEvent) (domain.TaskRunEvent, error) {
+	if event.CreatedAt.IsZero() {
+		event.CreatedAt = time.Now().UTC()
+	}
+	result, err := store.database.ExecContext(ctx, `
+		INSERT INTO task_run_events (run_id, sequence, type, raw_json, text, provider_session_id, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(run_id, sequence) DO UPDATE SET type=excluded.type, raw_json=excluded.raw_json,
+		text=excluded.text, provider_session_id=excluded.provider_session_id`,
+		event.RunID, event.Sequence, event.Type, event.RawJSON, event.Text, event.ProviderSessionID, event.CreatedAt.Format(time.RFC3339Nano))
+	if err != nil {
+		return domain.TaskRunEvent{}, fmt.Errorf("save task run event: %w", err)
+	}
+	if event.ID == 0 {
+		if id, idErr := result.LastInsertId(); idErr == nil {
+			event.ID = id
+		}
+	}
+	if event.ID == 0 {
+		_ = store.database.QueryRowContext(ctx, `SELECT id FROM task_run_events WHERE run_id = ? AND sequence = ?`, event.RunID, event.Sequence).Scan(&event.ID)
+	}
+	return event, nil
+}
+
+func (store *Store) ListRunEvents(ctx context.Context, runID string) ([]domain.TaskRunEvent, error) {
+	rows, err := store.database.QueryContext(ctx, `SELECT id, run_id, sequence, type, raw_json, text, provider_session_id, created_at FROM task_run_events WHERE run_id = ? ORDER BY sequence`, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var events []domain.TaskRunEvent
+	for rows.Next() {
+		var event domain.TaskRunEvent
+		var createdAt string
+		if err := rows.Scan(&event.ID, &event.RunID, &event.Sequence, &event.Type, &event.RawJSON, &event.Text, &event.ProviderSessionID, &createdAt); err != nil {
+			return nil, err
+		}
+		var err error
+		event.CreatedAt, err = time.Parse(time.RFC3339Nano, createdAt)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, event)
+	}
+	return events, rows.Err()
 }
 
 func (store *Store) ListTaskRuns(ctx context.Context, taskID string) ([]domain.TaskRun, error) {
@@ -362,4 +511,18 @@ CREATE TABLE IF NOT EXISTS task_runs (
 
 CREATE INDEX IF NOT EXISTS task_runs_task_id_idx ON task_runs(task_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS task_runs_session_id_idx ON task_runs(session_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS task_run_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL REFERENCES task_runs(id) ON DELETE CASCADE,
+    sequence INTEGER NOT NULL,
+    type TEXT NOT NULL,
+    raw_json TEXT NOT NULL DEFAULT '',
+    text TEXT NOT NULL DEFAULT '',
+    provider_session_id TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    UNIQUE (run_id, sequence)
+);
+
+CREATE INDEX IF NOT EXISTS task_run_events_run_id_idx ON task_run_events(run_id, sequence);
 `

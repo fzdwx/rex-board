@@ -13,7 +13,11 @@ Rex 看板系统的独立服务，从零开始实现。
 
 ## 当前状态
 
-仓库目前包含一个 Go HTTP 服务、SQLite schema、runtime/session 数据模型和 Codex/Agy command adapter。REST API、WebSocket 同步以及 Rex Block Plugin 将在后续迭代中逐步加入。
+仓库目前包含一个 Go HTTP 服务、SQLite schema、runtime/session 数据模型、Codex/Agy command adapter 和可被 Rex 直接加载的 Block Plugin。
+
+Block Plugin 的 creator 是 `com.fzdwx.rex-board`，flavor 是 `com.fzdwx.rex-board.board`。它实现了 Rex 的 JSONL 插件控制协议，支持 block 创建、恢复、事件 ack、heartbeat、调用、快照和关闭。Block 的 `snapshot`、`board` 方法会读取 `rex-boardd` 的 `/api/board`，返回任务、运行记录、agent runtime 和 runtime session。
+
+当前 flavor 提供控制面和结构化 board snapshot。Rex data socket 的终端流 UI 还没有接入，因此 flavor 暂时没有声明 terminal UI。
 
 ## 运行
 
@@ -25,6 +29,31 @@ go run ./cmd/rex-boardd
 
 ```bash
 curl http://127.0.0.1:4318/healthz
+```
+
+构建 Rex 插件。
+
+```bash
+go build -o bin/rex-board-plugin ./cmd/rex-board-plugin
+```
+
+在 Rex 的 `init.lua` 中注册插件。`command` 使用绝对路径。
+
+```lua
+rex.plugin {
+  name = "rex-board",
+  command = {
+    "/absolute/path/to/rex-board/bin/rex-board-plugin"
+  }
+}
+```
+
+重启 Rex server 后，可以检查 creator 并创建 block。
+
+```bash
+rex block types --json
+rex block new com.fzdwx.rex-board.board --json
+rex block call -b BLOCK_ID snapshot '{}'
 ```
 
 ## 目录结构
