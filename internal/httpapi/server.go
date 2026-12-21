@@ -142,10 +142,16 @@ func (server *Server) getBoard(response http.ResponseWriter, request *http.Reque
 		writeError(response, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if board.Runtimes == nil {
+		board.Runtimes = make([]domain.AgentRuntime, 0)
+	}
 	board.Sessions, err = server.Store.ListSessions(request.Context(), "")
 	if err != nil {
 		writeError(response, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if board.Sessions == nil {
+		board.Sessions = make([]domain.RuntimeSession, 0)
 	}
 	writeJSON(response, http.StatusOK, board)
 }
