@@ -4,20 +4,22 @@ screen.__index = screen
 
 local palettes = {
   light = {
-    canvas = "#f6f7fb", paper = "#ffffff", lane = "#edf0f6", input = "#f1f3f8",
-    ink = "#20263b", body = "#48536b", muted = "#657089", line = "#d6dce9",
-    accent = "#554ad8", button = "#574bd7", onButton = "#ffffff", tint = "#e6e4ff",
+    canvas = "#f9fafc", paper = "#ffffff", lane = "#eef1f5", input = "#eff2f7",
+    ink = "#192235", body = "#495569", muted = "#58667d", line = "#c5ccda",
+    accent = "#5347ca", button = "#5145ce", onButton = "#ffffff", tint = "#e8e6fc",
     danger = "#b33247", dangerTint = "#ffe5ea",
-    active = "#985300", activeTint = "#ffebcb",
+    active = "#155ab0", activeTint = "#d9e9ff",
+    review = "#915207", reviewTint = "#ffebcb",
     success = "#067659", successTint = "#d6f3e8",
     shadow = "#e1e5ef", overlay = "#e3e7ef",
   },
   dark = {
-    canvas = "#151720", paper = "#262a39", lane = "#1d202d", input = "#191c29",
-    ink = "#f2f3fb", body = "#c7cde0", muted = "#a2acc6", line = "#41485d",
-    accent = "#b0a7ff", button = "#6757e4", onButton = "#ffffff", tint = "#38335f",
+    canvas = "#101219", paper = "#222631", lane = "#181c25", input = "#161922",
+    ink = "#f2f3fb", body = "#c7cde0", muted = "#aeb7cd", line = "#41485d",
+    accent = "#b0a7ff", button = "#594bd3", onButton = "#ffffff", tint = "#38335f",
     danger = "#ffa0ac", dangerTint = "#532936",
-    active = "#ffca80", activeTint = "#493623",
+    active = "#92beff", activeTint = "#223959",
+    review = "#ffca80", reviewTint = "#493623",
     success = "#75e2bc", successTint = "#153f36",
     shadow = "#10121a", overlay = "#10121a",
   },
@@ -80,10 +82,10 @@ function screen:hit(x, y, width, height, action, value)
   })
 end
 
-function screen:button(x, y, w, h, text, fg, bg, action)
+function screen:button(x, y, w, h, text, fg, bg, action, value)
   self:fill(x, y, w, h, bg)
   self:center(x, y + math.floor(h / 2), w, text, fg, bg, true)
-  self:hit(x, y, w, h, action)
+  self:hit(x, y, w, h, action, value)
 end
 
 return screen

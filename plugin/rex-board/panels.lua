@@ -228,7 +228,6 @@ end
 
 function panels.draw(s)
   if s.cache.mode == "new" then newTask(s)
-  elseif s.cache.mode == "projects" then projects.draw(s, panel)
   elseif s.cache.mode == "editProject" then editProject(s)
   elseif s.cache.mode == "detail" then detail(s)
   else drafts(s) end

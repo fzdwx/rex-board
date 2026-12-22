@@ -19,6 +19,8 @@ return {
   ungroupedShort = "无",
   allProjects = "全部项目",
   ungrouped = "未分组",
+  noProjects = "没有匹配的项目",
+  selectProject = "选择项目",
   filterProject = "按项目筛选",
   projectField = "项目（可选）",
   editProject = "修改项目",

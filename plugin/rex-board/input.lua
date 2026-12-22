@@ -142,18 +142,25 @@ local function searchKey(block, event)
   end
 end
 
-local function projectKey(block, k)
+local function selectProject(block, project)
   local cache = block.cache
+  cache.mode, cache.picker = "board", nil
+  block.state.project = project
+  model.filter(block, true)
+end
+
+local function projectKey(block, event)
+  local cache, k = block.cache, event.key
+  local picker = cache.picker
   if k == "up" or k == "down" then
-    local delta = k == "up" and -1 or 1
-    cache.choice = (cache.choice - 1 + delta) % #cache.choices + 1
-  elseif k == "enter" or k == "esc" then
-    cache.mode = "board"
-    if k == "enter" then
-      block.state.project = cache.choices[cache.choice].project
-      model.filter(block, true)
-    end
-    cache.choices = nil
+    projects.move(cache, k == "up" and -1 or 1)
+  elseif k == "esc" then
+    cache.mode, cache.picker = "board", nil
+  elseif k == "enter" then
+    local option = picker.visible[picker.index]
+    if option then selectProject(block, option.project) end
+  else
+    projects.search(cache, event)
   end
 end
 
@@ -243,7 +250,7 @@ end
 local function key(block, event)
   local mode = block.cache.mode
   if mode == "new" then newTaskKey(block, event)
-  elseif mode == "projects" then projectKey(block, event.key)
+  elseif mode == "projects" then projectKey(block, event)
   elseif mode == "editProject" then editProjectKey(block, event)
   elseif mode == "search" then searchKey(block, event)
   elseif mode == "drafts" then draftKey(block, event.key)
@@ -253,7 +260,9 @@ end
 
 local function paste(block, event)
   local cache = block.cache
-  if cache.mode == "search" or cache.mode == "editProject" or (cache.mode == "new" and not cache.saving) then
+  if cache.mode == "projects" then
+    projects.search(cache, nil, event.text)
+  elseif cache.mode == "search" or cache.mode == "editProject" or (cache.mode == "new" and not cache.saving) then
     edit(block, nil, event.text)
   end
 end
@@ -274,8 +283,16 @@ local function click(block, hit)
       key(block, { key = "enter" })
     end
   elseif action == "chooseProject" then
-    cache.choice = value
-    projectKey(block, "enter")
+    local row = cache.picker.visible[value]
+    if row then selectProject(block, row.project) end
+  elseif action == "clearProjectQuery" then
+    projects.resetSearch(cache)
+  elseif action == "menu" then
+    return
+  elseif action == "clearProject" then
+    selectProject(block, nil)
+  elseif action == "filterProject" then
+    selectProject(block, value)
   elseif action == "field" then
     cache.focus = value
   else
@@ -290,7 +307,7 @@ local function mouse(block, event)
     if cache.mode == "detail" then
       scroll(cache, delta * 3)
     elseif cache.mode == "projects" then
-      projectKey(block, delta < 0 and "up" or "down")
+      projects.move(cache, delta)
     elseif cache.mode == "board" then
       local lane = block.state.lane
       for i, region in ipairs(cache.regions or {}) do

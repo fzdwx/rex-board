@@ -9,16 +9,16 @@ local width = rex.text.width
 local function header(s, x, w, height)
   local c, cache = s.colors, s.cache
   local y = math.floor(height / 2) + 1
-  local h = height == 5 and 3 or 1
-  local top = y - math.floor(h / 2)
+  local h = 1
+  local top = y
   s:fill(1, 1, s.width, height, c.paper)
 
   local projectX = x
-  if w >= 80 then
-    projectX = x + 21
-    s:fill(x, top, 7, h, c.button)
-    s:write(x + 1, y, "▅ ▇ ▃", c.onButton, c.button, true)
-    s:write(x + 9, y, "Rex Board", c.ink, c.paper, true)
+  if w >= 84 then
+    projectX = x + 18
+    s:write(x, y, "▇▅▃", c.accent, c.paper, true)
+    s:write(x + 5, y, "Rex Board", c.ink, c.paper, true)
+    s:write(x + 16, y, "│", c.line, c.paper)
   elseif w >= 50 then
     projectX = x + 11
     s:write(x, y, "Rex Board", c.ink, c.paper, true)
@@ -31,7 +31,7 @@ local function header(s, x, w, height)
   local addX = x + w - addW
   s:button(addX, top, addW, h, add, c.onButton, c.button, "n")
 
-  local searchW = math.min(38, math.floor(w * 0.33))
+  local searchW = math.min(31, math.floor(w * 0.33))
   local searchX = addX - searchW - (w >= 66 and 2 or 1)
   local bg = (editing or filtered) and c.tint or c.input
   s:fill(searchX, top, searchW, h, bg)
@@ -47,19 +47,7 @@ local function header(s, x, w, height)
     s:write(searchX + 3, y, label, c.muted, bg, false, searchW - 3)
   end
 
-  local name = projects.label(s.t, s.state.project)
-  local space = searchX - projectX - 1
-  if width(name) + 6 > space then
-    if s.state.project == nil then name = s.t.allShort
-    elseif s.state.project == "" then name = s.t.ungroupedShort end
-  end
-  local projectW = math.min(28, space, width(name) + 7)
-  s:fill(projectX, top, projectW, h, c.tint)
-  s:hit(projectX, top, projectW, h, "p")
-  s:write(projectX + 1, y, "P", c.accent, c.tint, true)
-  s:write(projectX + 3, y, name, c.accent, c.tint, true, projectW - 6)
-  s:write(projectX + projectW - 2, y, "▾", c.accent, c.tint)
-
+  local projectW = projects.trigger(s, projectX, y, searchX - projectX - 1)
   local start = projectX + projectW + 3
   local done, total = #cache.lanes[4], cache.count
   local progress = string.format(s.t.progress, done, total)
@@ -74,6 +62,7 @@ local function header(s, x, w, height)
     end
     s:write(start, y, progress, c.body, c.paper)
   end
+  return projectX
 end
 
 local function footer(s, x, w, h)
@@ -107,7 +96,9 @@ local function footer(s, x, w, h)
   if #cache.drafts > 0 then
     table.insert(hints, 1, { "D", string.format(t.draftCount, #cache.drafts), "d" })
   end
-  if cache.mode == "search" then
+  if cache.mode == "projects" then
+    hints = { { "↑ ↓", t.selectProject }, { "Enter", t.apply }, { "Esc", t.cancel } }
+  elseif cache.mode == "search" then
     hints = { { "Enter", t.apply, "enter" }, { "Esc", t.cancel, "esc" } }
   elseif cache.query ~= "" then
     table.insert(hints, 1, { "Esc", t.clearFilter, "esc" })
@@ -133,18 +124,19 @@ return function(block, frame)
       s.t.resize, c.body, c.canvas)
     return
   end
-  if s.cache.mode ~= "board" and s.cache.mode ~= "search" then
+  if s.cache.mode ~= "board" and s.cache.mode ~= "search" and s.cache.mode ~= "projects" then
     panels.draw(s)
     return
   end
   s:fill(1, 1, s.width, s.height, c.canvas)
-  local margin = s.width >= 120 and 5 or 1
+  local margin = s.width >= 120 and 3 or 1
   local w = math.min(186, s.width - margin * 2)
   local x = math.floor((s.width - w) / 2) + 1
-  local head = s.height >= 32 and 5 or (s.height >= 16 and 3 or 1)
-  local gap = s.height >= 32 and 2 or (s.height >= 16 and 1 or 0)
+  local head = s.height >= 16 and 3 or 1
+  local gap = s.height >= 16 and 1 or 0
   local foot = s.height >= 28 and 3 or 1
-  header(s, x, w, head)
+  local anchor = header(s, x, w, head)
   footer(s, x, w, foot)
   lanes(s, x, head + gap + 1, w, s.height - head - foot - gap * 2)
+  if s.cache.mode == "projects" then projects.draw(s, anchor, head + 1) end
 end

@@ -7,6 +7,7 @@ local icons = { "○", "◐", "◇", "✓" }
 
 local function laneColors(c, lane)
   if lane == 2 then return c.active, c.activeTint end
+  if lane == 3 then return c.review, c.reviewTint end
   if lane == 4 then return c.success, c.successTint end
   return c.accent, c.tint
 end
@@ -65,9 +66,14 @@ local function cardFooter(s, card, x, y, w)
   local c, run = s.colors, card.runs[1]
   if card.latestSession and (not run or (run.status ~= "running" and run.status ~= "queued")) then
     local runtime = s.cache.runtimes[card.latestSession.runtime_id]
-    local label = runtime and runtime.provider or "Agent"
-    local color = laneColors(c, card.status.lane)
-    s:write(x, y, label .. " · " .. card.latestSession.provider_session_id, color, c.paper, false, w)
+    local label = model.providerName(runtime) or "Agent"
+    local color, tint = laneColors(c, card.status.lane)
+    local badge = " " .. label .. " "
+    s:write(x, y, badge, color, tint, true, w)
+    local space = math.min(14, w - width(badge) - 2)
+    if space >= 6 then
+      s:write(x + width(badge) + 2, y, card.latestSession.provider_session_id, c.muted, c.paper, false, space)
+    end
     return
   end
   if not run then
@@ -106,8 +112,8 @@ local function taskCard(s, x, y, w, h, lane, row)
   if h >= 6 then
     s:write(left, line, card.ref, active and color or c.muted, c.paper, true)
     if s.state.project == nil and card.task.project and card.task.project ~= "" then
-      local name = rex.text.truncate(card.task.project, inner - width(card.ref) - 2, "…")
-      s:write(left + inner - width(name), line, name, c.accent, c.paper)
+      local name = rex.text.truncate(card.task.project, inner - width(card.ref) - 4, "…")
+      s:button(left + inner - width(name) - 2, line, width(name) + 2, 1, name, c.accent, c.tint, "filterProject", card.task.project)
     else
       local stamp = card.created
       if inner < 22 then stamp = stamp:sub(1, 5) end

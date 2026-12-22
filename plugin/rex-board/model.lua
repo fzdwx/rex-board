@@ -42,11 +42,15 @@ local function index(items)
   return result
 end
 
+function model.providerName(runtime)
+  local provider = runtime and runtime.provider
+  return ({ codex = "Codex", agy = "Agy" })[provider] or provider
+end
+
 function model.source(cache, run)
   local runtime = cache.runtimes[run.runtime_id]
   local session = cache.sessions[run.session_id]
-  local provider = runtime and runtime.provider
-  local name = ({ codex = "Codex", agy = "Agy" })[provider] or provider
+  local name = model.providerName(runtime)
   local runtimeName = runtime and runtime.name or run.runtime_id
   local sessionID = session and session.provider_session_id or run.session_id
   return name, model.line(runtimeName), model.line(sessionID)

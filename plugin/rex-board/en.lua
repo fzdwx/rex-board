@@ -19,6 +19,8 @@ return {
   ungroupedShort = "None",
   allProjects = "All projects",
   ungrouped = "Ungrouped",
+  noProjects = "No matching projects",
+  selectProject = "Select project",
   filterProject = "Filter by project",
   projectField = "Project (optional)",
   editProject = "Edit project",

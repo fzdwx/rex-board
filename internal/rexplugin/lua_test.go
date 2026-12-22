@@ -95,6 +95,11 @@ func TestLuaBoard(t *testing.T) {
 		t.Helper()
 		rex(append(append([]string{"send-key"}, target...), names...)...)
 	}
+	click := func(x, y int) {
+		t.Helper()
+		event := fmt.Sprintf(`{"block_id":%q,"event":{"type":"mouse","payload":{"kind":"press","button":"left","x":%d,"y":%d}}}`, target[3], x, y)
+		rex("api", "call", "-s", target[1], "block.event", event)
+	}
 	resize := func(width, height int) {
 		t.Helper()
 		size := fmt.Sprintf(`{"columns":%d,"rows":%d}`, width, height)
@@ -254,6 +259,29 @@ func TestLuaBoard(t *testing.T) {
 	rex(append([]string{"send", "--submit", "Alpha"}, target...)...)
 	screen("2 / 4 done")
 	screen("Alpha")
+	// The picker searches independently from the board and dismisses on outside click.
+	resize(34, 10)
+	screen("P All")
+	click(3, 0)
+	screen("Filter by project")
+	rex(append([]string{"send", "missing"}, target...)...)
+	screen("No matching projects")
+	keys("enter")
+	screen("No matching projects")
+	click(32, 9)
+	screen("P All")
+	keys("p")
+	rex(append([]string{"send", "--submit", "LPH"}, target...)...)
+	resize(148, 45)
+	screen("0 / 1 done")
+	screen("自定义分组")
+	click(33, 1)
+	screen("2 / 4 done")
+	// The project label on the first To do card applies the same filter.
+	click(27, 9)
+	screen("0 / 1 done")
+	click(33, 1)
+	screen("2 / 4 done")
 	_, err = store.Intake(t.Context(), domain.Intake{SessionID: thread.ID, RequestID: "doc", Title: "补充文档", Project: "Docs", Draft: true})
 	if err != nil {
 		t.Fatal(err)

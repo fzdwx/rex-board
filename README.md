@@ -72,7 +72,9 @@ rex block new com.fzdwx.rex-board.board '{"api_url":"http://127.0.0.1:4318","loc
 
 A task or draft can have one optional project name, independent of the workspace, Git repository and session. Use a name such as `Mobile` or `Research`. A project appears in the picker as soon as a task or draft uses it. Existing items start in **Ungrouped**. Upgrade the service, CLI and Lua block together. The service adds the project fields when it opens SQLite.
 
-Press **P** or click the project name to filter the board. Each block remembers its own selection. Picker counts include tasks and pending drafts. The progress bar counts tasks matching the project and search. Choose **All projects** to remove the project filter.
+Press **P** or click the project name in the toolbar. Type or paste part of a name to narrow the menu, then click a result or press **Enter**. **Esc** or a click outside closes the menu. In **All projects**, click a project label on a card to filter in one step. Click **×** beside the selected project to show all projects again.
+
+Each block remembers its selection. Menu counts include tasks and pending drafts. The progress bar counts tasks matching both the project and the task search.
 
 New tasks start with the selected project. In task details, press **P** to edit the name or clear it to ungroup the task. When a filter is active, saving follows the task to its new project.
 
@@ -86,7 +88,7 @@ Wide panes display **To do**, **In progress**, **In review** and **Done** togeth
 
 | Action | Controls |
 | --- | --- |
-| Filter projects | P, ↑ / ↓ to select, Enter to apply, Esc to cancel |
+| Filter projects | P, type to search, ↑ / ↓ to select, Enter to apply, Esc to cancel |
 | Edit a task’s project | P in task details, Enter to save |
 | Change column | ← / → or Tab / Shift+Tab |
 | Select task | ↑ / ↓ or mouse wheel |
