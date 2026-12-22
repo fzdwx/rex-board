@@ -5,6 +5,7 @@ package rexplugin
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -306,4 +307,44 @@ func TestLuaBoard(t *testing.T) {
 	screen("请检查 api_url 地址")
 	keys("l")
 	screen("Check api_url")
+
+	// Hold each response until we can read the frame that precedes it.
+	requests := make(chan chan string)
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reply := make(chan string, 1)
+		select {
+		case requests <- reply:
+		case <-r.Context().Done():
+			return
+		}
+		select {
+		case title := <-reply:
+			fmt.Fprintf(w, `{"generated_at":"2026-01-01T00:00:00Z","tasks":[{"id":"task_test","title":%q}],"sessions":[],"runtimes":[]}`, title)
+		case <-r.Context().Done():
+		}
+	}))
+	defer slow.Close()
+	nextRequest := func() chan string {
+		t.Helper()
+		select {
+		case reply := <-requests:
+			return reply
+		case <-time.After(2 * time.Second):
+			t.Fatal("expected a request before the five-second poll")
+			return nil
+		}
+	}
+	target = newBoard(slow.URL, "en")
+	resize(148, 45)
+	initial := nextRequest()
+	screen("Loading tasks")
+	initial <- "Cached task"
+	screen("Cached task")
+	rex("window", "new", "-s", target[1], "--shell=none", "--", "sleep", "15")
+	time.Sleep(1100 * time.Millisecond) // Allow the refresh coalescing interval to pass.
+	rex("focus", "-s", target[1], "1")
+	refresh := nextRequest()
+	screen("Cached task")
+	refresh <- "Updated task"
+	screen("Updated task")
 }

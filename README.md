@@ -84,7 +84,9 @@ Press **L** on the board to switch between English (`en`) and Simplified Chinese
 
 New blocks use the `locale` option first, then the first nonempty variable in the Rex Server environment, checking `REX_BOARD_LOCALE`, `LC_ALL`, `LC_MESSAGES` and `LANG` in order. Chinese locales such as `zh_CN.UTF-8` select Simplified Chinese. English is the fallback. Existing boards from the Chinese-only plugin open in Chinese after the upgrade.
 
-Wide panes display **To do**, **In progress**, **In review** and **Done** together. Narrow panes show one column at a time. A task follows its latest progress update. For older tasks with only runs, the latest run determines the column. The board refreshes every five seconds and keeps the last snapshot visible while offline.
+Wide panes display **To do**, **In progress**, **In review** and **Done** together. Narrow panes show one column at a time. A task follows its latest progress update. For older tasks with only runs, the latest run determines the column.
+
+When you return to a board tab, it draws the cached cards first and checks for changes if the last refresh was at least a second ago. The board also checks every five seconds and keeps the last snapshot visible while offline.
 
 | Action | Controls |
 | --- | --- |

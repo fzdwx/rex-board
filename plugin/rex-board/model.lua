@@ -137,10 +137,19 @@ end
 function model.refresh(block)
   local cache = block.cache
   local board, err = api.snapshot(block)
+  cache.lastRefresh = rex.time.monotonic()
   cache.error = err
   if board then
     model.load(cache, board)
     model.filter(block, false)
+  end
+end
+
+function model.autoRefresh(block)
+  -- A tab switch, a manual update and the periodic timer can coincide.
+  local last = block.cache.lastRefresh
+  if not last or rex.time.monotonic() - last >= 1 then
+    model.refresh(block)
   end
 end
 

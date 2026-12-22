@@ -4,6 +4,18 @@ local model = require("rex-board.model")
 local draw = require("rex-board.view")
 local input = require("rex-board.input")
 
+-- Rex draws after the event handler returns. Let it present the cached board
+-- before starting the synchronous HTTP request, even on a slow connection.
+local function focus(block, event)
+  block.cache.focused = event.focused
+  if not event.focused or block.cache.refreshPending then return end
+  block.cache.refreshPending = true
+  block:after(0.08, function(b)
+    b.cache.refreshPending = nil
+    if b.cache.focused then model.autoRefresh(b) end
+  end)
+end
+
 local function create(block)
   -- Keep version/options compatible with the original Go plugin's state.json.
   local state, cache = block.state, block.cache
@@ -21,8 +33,8 @@ local function create(block)
   cache.count, cache.row, cache.pageSize = 0, 1, 1
   cache.first = { 1, 1, 1, 1 }
   cache.allDrafts, cache.drafts = {}, {}
-  block:every(5, model.refresh)
-  model.refresh(block)
+  block:every(5, model.autoRefresh)
+  block:after(0.01, model.autoRefresh)
 end
 
 local function snapshot(block)
@@ -46,9 +58,9 @@ rex.block_type {
   create = create,
   draw = draw,
   key = input.key,
-  on = { paste = input.paste, mouse = input.mouse },
+  on = { paste = input.paste, mouse = input.mouse, focus = focus },
   methods = {
-    ping = function() return { ok = true, version = "rex-board-lua/0.6.0" } end,
+    ping = function() return { ok = true, version = "rex-board-lua/0.6.1" } end,
     status = function(block)
       local session = rex.session.view {}
       return {

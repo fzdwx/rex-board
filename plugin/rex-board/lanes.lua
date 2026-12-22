@@ -17,7 +17,7 @@ local function laneHeader(s, x, y, w, h, lane, compact)
   local active = s.state.lane == lane
   local count = #cache.lanes[lane]
   local fg, tint = laneColors(c, lane)
-  local bg = active and tint or c.lane
+  local bg = active and cache.focused ~= false and tint or c.lane
   local row = y + math.floor(h / 2)
   s:fill(x, y, w, h, bg)
   s:hit(x, y, w, h, "lane", lane)
