@@ -1,6 +1,10 @@
 package domain
 
-import "time"
+import (
+	"strings"
+	"time"
+	"unicode"
+)
 
 type RuntimeProvider string
 
@@ -62,7 +66,19 @@ type RuntimeSession struct {
 	EndedAt           *time.Time     `json:"ended_at,omitempty"`
 }
 
+// Project names are single-line labels, independent of the runtime workspace.
+func ProjectName(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, name)
+	return strings.Join(strings.Fields(name), " ")
+}
+
 type Task struct {
+	Project     string    `json:"project,omitempty"`
 	ID          string    `json:"id"`
 	Title       string    `json:"title"`
 	Description string    `json:"description,omitempty"`

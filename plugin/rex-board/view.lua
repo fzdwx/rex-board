@@ -1,4 +1,5 @@
 local i18n = require("rex-board.i18n")
+local projects = require("rex-board.projects")
 local lanes = require("rex-board.lanes")
 local screen = require("rex-board.screen")
 local panels = require("rex-board.panels")
@@ -12,11 +13,14 @@ local function header(s, x, w, height)
   local top = y - math.floor(h / 2)
   s:fill(1, 1, s.width, height, c.paper)
 
-  if w >= 52 then
+  local projectX = x
+  if w >= 80 then
+    projectX = x + 21
     s:fill(x, top, 7, h, c.button)
     s:write(x + 1, y, "▅ ▇ ▃", c.onButton, c.button, true)
     s:write(x + 9, y, "Rex Board", c.ink, c.paper, true)
-  else
+  elseif w >= 50 then
+    projectX = x + 11
     s:write(x, y, "Rex Board", c.ink, c.paper, true)
   end
 
@@ -43,13 +47,32 @@ local function header(s, x, w, height)
     s:write(searchX + 3, y, label, c.muted, bg, false, searchW - 3)
   end
 
-  if searchX - x >= 48 and cache.synced then
-    local done, total = #cache.lanes[4], cache.count
-    local bar = math.max(0, math.floor(12 * done / math.max(total, 1)))
-    s:write(x + 21, y, string.rep("━", 12), c.line, c.paper)
-    s:write(x + 21, y, string.rep("━", bar), c.success, c.paper)
-    local progress = string.format(s.t.progress, done, total)
-    s:write(x + 35, y, progress, c.body, c.paper, false, searchX - x - 36)
+  local name = projects.label(s.t, s.state.project)
+  local space = searchX - projectX - 1
+  if width(name) + 6 > space then
+    if s.state.project == nil then name = s.t.allShort
+    elseif s.state.project == "" then name = s.t.ungroupedShort end
+  end
+  local projectW = math.min(28, space, width(name) + 7)
+  s:fill(projectX, top, projectW, h, c.tint)
+  s:hit(projectX, top, projectW, h, "p")
+  s:write(projectX + 1, y, "P", c.accent, c.tint, true)
+  s:write(projectX + 3, y, name, c.accent, c.tint, true, projectW - 6)
+  s:write(projectX + projectW - 2, y, "▾", c.accent, c.tint)
+
+  local start = projectX + projectW + 3
+  local done, total = #cache.lanes[4], cache.count
+  local progress = string.format(s.t.progress, done, total)
+  local available = searchX - start - 2
+  if cache.synced and available >= width(progress) then
+    local size = math.min(12, available - width(progress) - 2)
+    if size >= 5 then
+      local bar = math.floor(size * done / math.max(total, 1))
+      s:write(start, y, string.rep("━", size), c.line, c.paper)
+      s:write(start, y, string.rep("━", bar), c.success, c.paper)
+      start = start + size + 2
+    end
+    s:write(start, y, progress, c.body, c.paper)
   end
 end
 

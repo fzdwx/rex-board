@@ -68,6 +68,14 @@ To open a split with an explicit server and language, pass block options.
 rex block new com.fzdwx.rex-board.board '{"api_url":"http://127.0.0.1:4318","locale":"zh-CN"}' --json
 ```
 
+## Projects
+
+A task or draft can have one optional project name, independent of the workspace, Git repository and session. Use a name such as `Mobile` or `Research`. A project appears in the picker as soon as a task or draft uses it. Existing items start in **Ungrouped**. Upgrade the service, CLI and Lua block together. The service adds the project fields when it opens SQLite.
+
+Press **P** or click the project name to filter the board. Each block remembers its own selection. Picker counts include tasks and pending drafts. The progress bar counts tasks matching the project and search. Choose **All projects** to remove the project filter.
+
+New tasks start with the selected project. In task details, press **P** to edit the name or clear it to ungroup the task. When a filter is active, saving follows the task to its new project.
+
 ## Language and controls
 
 Press **L** on the board to switch between English (`en`) and Simplified Chinese (`zh-CN`). Each block remembers its selection across reloads. The choice affects UI labels and messages. Task text, agent output and session IDs retain their original values.
@@ -78,10 +86,12 @@ Wide panes display **To do**, **In progress**, **In review** and **Done** togeth
 
 | Action | Controls |
 | --- | --- |
+| Filter projects | P, ↑ / ↓ to select, Enter to apply, Esc to cancel |
+| Edit a task’s project | P in task details, Enter to save |
 | Change column | ← / → or Tab / Shift+Tab |
 | Select task | ↑ / ↓ or mouse wheel |
 | Create task | N, Tab to switch fields, Enter to save |
-| Search title, description, ID, agent, session or status in either language | / or Ctrl+F, Enter to apply, Esc to cancel or clear |
+| Search project, title, description, ID, agent, session or status in either language | / or Ctrl+F, Enter to apply, Esc to cancel or clear |
 | Inspect task | Click a card or press Enter, ↑ / ↓ to scroll, Y to copy the task ID, Esc to close |
 | Review drafts | D, ↑ / ↓ to select, Enter to create, X to discard |
 | Accept a task | A in the details of a task in review |
@@ -89,7 +99,7 @@ Wide panes display **To do**, **In progress**, **In review** and **Done** togeth
 | Toggle theme | T |
 | Switch language | L |
 
-Find the block ID with `rex block ls --json`. The `status` method includes the current locale and API URL. Both `snapshot` and `board` return the full response from `GET /api/board`.
+Find the block ID with `rex block ls --json`. The `status` method includes the current locale, API URL and active project filter. Both `snapshot` and `board` return the full response from `GET /api/board`.
 
 ```bash
 rex block call -b BLOCK_ID ping '{}'
@@ -114,12 +124,15 @@ The agent chooses when to submit work. The CLI reads `CODEX_THREAD_ID` or `ANTIG
 | --- | --- |
 | Inspect session and tasks | `rex-board context`, `rex-board list` |
 | Create a task | `rex-board create fix-search "Fix search" "Test Chinese keywords"` |
+| Create in a project | `rex-board --project Mobile create fix-login "Fix sign-in"` |
+| List this session’s tasks and drafts by project | `rex-board --project Mobile list`, `rex-board --project "" list` for ungrouped items |
+| Move or ungroup a task | `rex-board project TASK_ID Mobile`, `rex-board project TASK_ID ""` |
 | Submit a draft | `rex-board draft search-idea "Support pinyin search"` |
 | Create or discard a draft | `rex-board confirm DRAFT_ID`, `rex-board discard DRAFT_ID` |
 | Report progress | `rex-board progress TASK_ID "Found the cause"` |
 | Submit for review | `rex-board review TASK_ID "Fixed and tested"` |
 
-Use a distinct request key per task in a session. Retry with the same key, title and description to retrieve the original record. The compatibility command `track` reuses the current run’s task when available and otherwise behaves like `create`. Run `rex-board --help` for all commands.
+Use a distinct request key per task in a session. Use `--project NAME` before `create`, `draft`, `track` or `list`. Retry with the same key, project, title and description to retrieve the original record. The compatibility command `track` reuses the current run’s task when available and otherwise behaves like `create`. Run `rex-board --help` for all commands.
 
 For direct integration, runtime registration and examples of starting, resuming and canceling runs, see the [HTTP API guide](docs/api.md).
 
@@ -147,7 +160,7 @@ rex.plugin {
 | `cmd/rex-boardd/`, `cmd/rex-board/` | Service and agent CLI |
 | `plugin/rex-board.lua` | Block registration and lifecycle |
 | `plugin/rex-board/api.lua`, `model.lua`, `input.lua` | HTTP requests, board state and input handling |
-| `plugin/rex-board/view.lua`, `lanes.lua`, `panels.lua`, `screen.lua` | Layout, cards, dialogs and terminal drawing |
+| `plugin/rex-board/view.lua`, `lanes.lua`, `projects.lua`, `panels.lua`, `screen.lua` | Layout, cards, project picker, dialogs and terminal drawing |
 | `plugin/rex-board/i18n.lua`, `en.lua`, `zh_cn.lua` | Locale selection and translations |
 
 Keep message keys and format placeholders aligned across the two catalogs. The integration test uses the Rex CLI, a private socket, a temporary SQLite database and an HTTP test server. It covers language switching, narrow layouts, task creation, filtering, drafts and acceptance.

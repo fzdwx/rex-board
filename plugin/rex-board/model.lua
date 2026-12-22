@@ -1,5 +1,6 @@
 local api = require("rex-board.api")
 local i18n = require("rex-board.i18n")
+local projects = require("rex-board.projects")
 local model = {}
 
 -- /api/board orders each task's runs by creation time, newest first.
@@ -52,7 +53,7 @@ function model.source(cache, run)
 end
 
 function model.load(cache, board)
-  cache.drafts = board.drafts or {}
+  cache.allDrafts = board.drafts or {}
   cache.runtimes = index(board.runtimes)
   cache.sessions = index(board.sessions)
   cache.synced = model.date(board.generated_at, "%H:%M:%S")
@@ -62,7 +63,7 @@ function model.load(cache, board)
     local updates = task.updates or {}
     local status = updates[1] and model.workflow[updates[1].state] or model.status(runs[1])
     local ref = "#" .. task.id:gsub("^task_", ""):sub(1, 6):upper()
-    local terms = { task.id, ref, task.title, task.description or "", i18n.searchTerms(status.key) }
+    local terms = { task.id, ref, task.title, task.description or "", task.project or "", i18n.searchTerms(status.key) }
     local latestSession
     for _, update in ipairs(updates) do
       local session = cache.sessions[update.session_id]
@@ -102,9 +103,13 @@ function model.filter(block, searching)
   local query = model.line(cache.query):lower()
   cache.lanes = { {}, {}, {}, {} }
   cache.count = 0
+  cache.drafts = {}
+  for _, draft in ipairs(cache.allDrafts) do
+    if projects.matches(draft, state.project) then table.insert(cache.drafts, draft) end
+  end
   local matchLane, matchRow
   for _, card in ipairs(cache.cards) do
-    if query == "" or card.search:find(query, 1, true) then
+    if projects.matches(card.task, state.project) and (query == "" or card.search:find(query, 1, true)) then
       local lane = card.status.lane
       table.insert(cache.lanes[lane], card)
       cache.count = cache.count + 1

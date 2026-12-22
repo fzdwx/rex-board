@@ -1,6 +1,7 @@
 package domain
 
 type Intake struct {
+	Project     string `json:"project,omitempty"`
 	SessionID   string `json:"session_id"`
 	RequestID   string `json:"request_id"`
 	Title       string `json:"title"`

@@ -1,6 +1,6 @@
 local i18n = require("rex-board.i18n")
 local model = require("rex-board.model")
-
+local projects = require("rex-board.projects")
 local panels = {}
 
 local function panel(s, w, h, title)
@@ -19,11 +19,12 @@ end
 
 local function newTask(s)
   local cache, c = s.cache, s.colors
-  local w, h = math.min(s.width - 2, 72), math.min(s.height - 2, 19)
+  local w, h = math.min(s.width - 2, 72), math.min(math.max(10, s.height - 2), 22)
   local x, y, bottom = panel(s, w, h, s.t.newTask)
   local inputW = w - 4
-  local inputH = h >= 17 and 3 or 1
-  local gap = h >= 14 and 1 or 0
+  local available = bottom - y - 1
+  local inputH = available >= 12 and 3 or 1
+  local gap = available >= 3 * (inputH + 1) + 2 and 1 or 0
   local function field(id, label, input)
     local active = cache.focus == id
     local bg = active and c.tint or c.input
@@ -40,6 +41,7 @@ local function newTask(s)
   end
   field("title", s.t.title, cache.title)
   field("description", s.t.description, cache.description)
+  field("project", s.t.projectField, cache.project)
   if cache.formError then
     s:write(x, bottom - 1, i18n.error(s.t, cache.formError), c.danger, c.paper, false, inputW)
   end
@@ -47,6 +49,19 @@ local function newTask(s)
   local buttonW = rex.text.width(button) + 2
   s:button(x + inputW - buttonW, bottom, buttonW, 1, button, c.onButton, c.button, "enter")
   s:write(x, bottom, s.t.nextField, c.muted, c.paper)
+end
+
+local function editProject(s)
+  local c, cache = s.colors, s.cache
+  local w = math.min(s.width - 2, 62)
+  local x, y, bottom = panel(s, w, math.min(s.height - 2, 10), s.t.editProject)
+  s:write(x, y, s.t.clearProject, c.muted, c.paper)
+  s:fill(x, y + 2, w - 4, 1, c.input)
+  s:field(x + 1, y + 2, w - 6, cache.project, c.input)
+  if cache.formError then
+    s:write(x, bottom - 1, i18n.error(s.t, cache.formError), c.danger, c.paper, false, w - 4)
+  end
+  s:button(x + w - 18, bottom, 14, 1, s.t.save, c.onButton, c.button, "enter")
 end
 
 local function details(s, card, w)
@@ -73,6 +88,7 @@ local function details(s, card, w)
     paragraph(card.task.description)
   end
   space()
+  text(string.format(s.t.projectLabel, projects.label(s.t, card.task.project or "")), c.accent)
   text(string.format(s.t.taskID, card.task.id), c.muted)
   text(string.format(s.t.createdAt, model.date(card.task.created_at)), c.muted)
   space()
@@ -154,9 +170,6 @@ local function detail(s)
     local top = math.floor((available - thumb) * cache.scroll / cache.detailMax)
     s:fill(x + w - 5, y, 1, available, c.input)
     s:fill(x + w - 5, y + top, 1, thumb, c.accent)
-    if card.status ~= model.workflow.review then
-      s:write(x, bottom, s.t.scroll, c.muted, c.paper)
-    end
   end
   if cache.formError then
     s:write(x, bottom - 1, i18n.error(s.t, cache.formError), c.danger, c.paper, false, w - 4)
@@ -164,9 +177,17 @@ local function detail(s)
   if card.status == model.workflow.review then
     s:button(x, bottom, 12, 1, s.t.accept, c.onButton, c.button, "a")
   end
+  local projectX = x + (card.status == model.workflow.review and 13 or 0)
   local label = cache.copied and s.t.copied or s.t.copyID
   local copyW = math.min(w - 17, rex.text.width(s.t.copyID) + 2)
-  s:button(x + w - 4 - copyW, bottom, copyW, 1, label, c.accent, c.tint, "y")
+  local copyX = x + w - 4 - copyW
+  if copyX - projectX >= 12 then
+    s:button(projectX, bottom, 11, 1, s.t.projectAction, c.accent, c.tint, "p")
+    if cache.detailMax > 0 and copyX - projectX >= 25 then
+      s:write(projectX + 13, bottom, s.t.scroll, c.muted, c.paper)
+    end
+  end
+  s:button(copyX, bottom, copyW, 1, label, c.accent, c.tint, "y")
 end
 
 local function drafts(s)
@@ -189,6 +210,10 @@ local function drafts(s)
     s:write(x + 12, y, session.provider_session_id, c.muted, c.paper, false, w - 16)
   end
   s:write(x, y + 1, model.line(row.title), c.ink, c.paper, true, w - 4)
+  if row.project and row.project ~= "" then
+    y = y + 1
+    s:write(x, y + 1, string.format(s.t.projectLabel, row.project), c.accent, c.paper, false, w - 4)
+  end
   for i, line in ipairs(rex.text.wrap(model.line(row.description), w - 4)) do
     if y + i + 1 >= bottom - 1 then break end
     s:write(x, y + i + 1, line, c.body, c.paper)
@@ -203,6 +228,8 @@ end
 
 function panels.draw(s)
   if s.cache.mode == "new" then newTask(s)
+  elseif s.cache.mode == "projects" then projects.draw(s, panel)
+  elseif s.cache.mode == "editProject" then editProject(s)
   elseif s.cache.mode == "detail" then detail(s)
   else drafts(s) end
 end

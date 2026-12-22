@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -124,5 +125,46 @@ func TestConcurrentConfirmation(t *testing.T) {
 	again, err := reopened.Intake(ctx, draft.Intake)
 	if err != nil || again.TaskID != tasks[0].ID || again.State != "created" {
 		t.Fatalf("replay=%v, %v", again, err)
+	}
+}
+
+func TestMigrateUngroupedTasks(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.sqlite")
+	db, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`CREATE TABLE tasks(id TEXT PRIMARY KEY, title TEXT, description TEXT, created_at TEXT, updated_at TEXT);
+		INSERT INTO tasks VALUES('old','Legacy','','2025-01-01T00:00:00Z','2025-01-01T00:00:00Z');
+		CREATE TABLE proposals(id TEXT PRIMARY KEY, session_id TEXT, request_id TEXT, title TEXT, description TEXT, state TEXT, task_id TEXT);
+		INSERT INTO proposals VALUES('draft','s','key','Draft','','draft',NULL);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	tasks, err := store.ListTasks(t.Context())
+	if err != nil || len(tasks) != 1 || tasks[0].ID != "old" || tasks[0].Project != "" {
+		t.Fatalf("legacy tasks: %+v %v", tasks, err)
+	}
+	drafts, err := store.Drafts(t.Context())
+	if err != nil || len(drafts) != 1 || drafts[0].Project != "" {
+		t.Fatalf("legacy drafts: %+v %v", drafts, err)
+	}
+	if _, err = store.SetProject(t.Context(), "old", " Personal  Tasks "); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	tasks, err = store.ListTasks(t.Context())
+	if err != nil || len(tasks) != 1 || tasks[0].Project != "Personal Tasks" {
+		t.Fatalf("migrated tasks: %+v %v", tasks, err)
 	}
 }

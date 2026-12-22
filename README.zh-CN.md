@@ -68,6 +68,14 @@ rex do -e 'return rex.session.new_window{
 rex block new com.fzdwx.rex-board.board '{"api_url":"http://127.0.0.1:4318","locale":"zh-CN"}' --json
 ```
 
+## 项目筛选
+
+每个任务或草稿可以填写一个项目名，例如「移动端」或「调研」。项目名独立于工作目录、Git 仓库和会话。第一条任务或草稿使用这个名称时，项目就会出现在列表里。旧数据默认归入「未分组」。升级时请一并更新服务、CLI 和 Lua 插件，服务启动时会自动为 SQLite 补齐项目字段。
+
+按 **P** 或点击项目名打开筛选列表。每个 Block 单独记住筛选项。列表数字包含任务和待确认草稿，进度条只统计同时满足项目和搜索条件的任务。选择「全部项目」即可取消项目筛选。
+
+新建任务时会预填当前项目。在任务详情里按 **P** 可以修改项目，清空名称即可移回「未分组」。启用项目筛选时，保存后看板会跟随任务切换到目标项目。
+
 ## 语言与操作
 
 在看板主界面按 **L** 切换简体中文（`zh-CN`）和英文（`en`）。每个 Block 单独保存语言，热加载后继续生效。语言设置仅影响界面文案，任务内容、Agent 输出和会话 ID 保留原文。
@@ -78,10 +86,12 @@ rex block new com.fzdwx.rex-board.board '{"api_url":"http://127.0.0.1:4318","loc
 
 | 操作 | 快捷键 |
 | --- | --- |
+| 筛选项目 | P，↑ / ↓ 选择，Enter 应用，Esc 取消 |
+| 修改任务项目 | 在任务详情里按 P，Enter 保存 |
 | 选择列 | ← / → 或 Tab / Shift+Tab |
 | 选择任务 | ↑ / ↓，也可用鼠标滚轮 |
-| 新建任务 | N，Tab 切换标题和描述，Enter 保存 |
-| 搜索标题、描述、任务 ID、Agent、会话 ID 或中英文状态 | / 或 Ctrl+F，Enter 保留筛选，Esc 取消或清除 |
+| 新建任务 | N，Tab 切换标题、描述和项目，Enter 保存 |
+| 搜索项目、标题、描述、任务 ID、Agent、会话 ID 或中英文状态 | / 或 Ctrl+F，Enter 保留筛选，Esc 取消或清除 |
 | 查看任务详情 | 点击卡片或按 Enter，↑ / ↓ 滚动，Y 复制任务 ID，Esc 返回 |
 | 待确认草稿 | D 打开，↑ ↓ 选择，Enter 建卡，X 放弃 |
 | 验收通过 | 在待验收任务详情里按 A |
@@ -89,7 +99,7 @@ rex block new com.fzdwx.rex-board.board '{"api_url":"http://127.0.0.1:4318","loc
 | 切换浅色和深色主题 | T |
 | 切换语言 | L |
 
-使用 `rex block ls --json` 查找 Block ID。`status` 会返回当前语言和服务地址，`snapshot` 与 `board` 均返回 `GET /api/board` 的完整数据。
+使用 `rex block ls --json` 查找 Block ID。`status` 会返回当前语言、服务地址和生效的项目筛选条件，`snapshot` 与 `board` 均返回 `GET /api/board` 的完整数据。
 
 ```bash
 rex block call -b BLOCK_ID ping '{}'
@@ -114,12 +124,15 @@ Agent 自行决定何时提交任务和更新。CLI 读取 `CODEX_THREAD_ID` 或
 | --- | --- |
 | 查询会话与任务 | `rex-board context`、`rex-board list` |
 | 直接创建任务 | `rex-board create fix-search "修复搜索" "验证中文关键字匹配"` |
+| 在项目中创建任务 | `rex-board --project 移动端 create fix-login "修复登录"` |
+| 按项目查看本会话任务与草稿 | `rex-board --project 移动端 list`，未分组用 `rex-board --project "" list` |
+| 修改或清空任务项目 | `rex-board project TASK_ID 移动端`、`rex-board project TASK_ID ""` |
 | 仅提交草稿 | `rex-board draft search-idea "增加拼音搜索"` |
 | 确认或放弃草稿 | `rex-board confirm DRAFT_ID`、`rex-board discard DRAFT_ID` |
 | 更新已有卡片 | `rex-board progress TASK_ID "已定位问题"` |
 | 提交结果供验收 | `rex-board review TASK_ID "已修复，回归测试通过"` |
 
-同一会话内的不同任务使用不同的请求键。重试时复用原请求键、标题和描述，即可取回原记录。兼容命令 `track` 优先复用当前 Run 的任务，独立使用时等价于 `create`。执行 `rex-board --help` 查看全部命令。
+同一会话内的不同任务使用不同的请求键。在 `create`、`draft`、`track` 或 `list` 之前加 `--project 名称` 可以指定项目。重试时复用原请求键、项目、标题和描述，即可取回原记录。兼容命令 `track` 优先复用当前 Run 的任务，独立使用时等价于 `create`。执行 `rex-board --help` 查看全部命令。
 
 直接接入看板、注册 Runtime、启动与取消执行、恢复会话的示例见 [HTTP API 指南](docs/api.zh-CN.md)。
 
@@ -147,7 +160,7 @@ rex.plugin {
 | `cmd/rex-boardd/`、`cmd/rex-board/` | 服务端和 Agent 命令行 |
 | `plugin/rex-board.lua` | Block 注册与生命周期 |
 | `plugin/rex-board/api.lua`、`model.lua`、`input.lua` | HTTP 请求、看板状态与输入处理 |
-| `plugin/rex-board/view.lua`、`lanes.lua`、`panels.lua`、`screen.lua` | 布局、卡片、弹窗与终端绘制 |
+| `plugin/rex-board/view.lua`、`lanes.lua`、`projects.lua`、`panels.lua`、`screen.lua` | 布局、卡片、项目选择器、弹窗与终端绘制 |
 | `plugin/rex-board/i18n.lua`、`en.lua`、`zh_cn.lua` | 语言选择与中英文文案 |
 
 修改文案时，两个语言包中的键名和格式占位符应保持一致。集成测试通过 Rex CLI 使用独立的 socket、临时 SQLite 和 HTTP 服务，覆盖语言切换、窄屏布局、任务创建、筛选、草稿和验收。

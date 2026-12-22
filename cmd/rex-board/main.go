@@ -16,9 +16,10 @@ import (
 	"github.com/fzdwx/rex-board/internal/domain"
 )
 
-const usage = `rex-board [--provider codex|agy] [--runtime ID] [--thread ID] COMMAND
+const usage = `rex-board [--provider codex|agy] [--runtime ID] [--thread ID] [--project NAME] COMMAND
   context                         show current runtime and session IDs
   list                            show tasks and drafts for this session
+  project TASK_ID NAME            set project, use "" to clear
   create KEY TITLE [DESCRIPTION]  add a task
   draft KEY TITLE [DESCRIPTION]   submit a draft for confirmation
   track KEY TITLE [DESCRIPTION]   reuse the current run's task or create a task
@@ -59,7 +60,7 @@ type sessionContext struct {
 	RuntimeID string `json:"runtime_id"`
 }
 
-func (c client) list(id string) (any, error) {
+func (c client) list(id string, project *string) (any, error) {
 	var board struct {
 		Tasks []struct {
 			domain.Task
@@ -68,7 +69,11 @@ func (c client) list(id string) (any, error) {
 		} `json:"tasks"`
 		Drafts []domain.Proposal `json:"drafts"`
 	}
-	if err := c.request("/api/board", nil, &board); err != nil {
+	path := "/api/board"
+	if project != nil {
+		path += "?project=" + url.QueryEscape(*project)
+	}
+	if err := c.request(path, nil, &board); err != nil {
 		return nil, err
 	}
 	items := []map[string]string{}
@@ -87,11 +92,11 @@ func (c client) list(id string) (any, error) {
 		if len(task.Updates) > 0 {
 			state = task.Updates[0].State
 		}
-		items = append(items, map[string]string{"task_id": task.ID, "title": task.Title, "state": state})
+		items = append(items, map[string]string{"task_id": task.ID, "title": task.Title, "project": task.Project, "state": state})
 	}
 	for _, p := range board.Drafts {
 		if p.SessionID == id {
-			items = append(items, map[string]string{"draft_id": p.ID, "title": p.Title, "state": p.State})
+			items = append(items, map[string]string{"draft_id": p.ID, "title": p.Title, "project": p.Project, "state": p.State})
 		}
 	}
 	return items, nil
@@ -103,6 +108,11 @@ func run(args []string) (any, error) {
 	provider := flags.String("provider", os.Getenv("REX_BOARD_PROVIDER"), "agent provider")
 	runtimeID := flags.String("runtime", os.Getenv("REX_BOARD_RUNTIME_ID"), "registered runtime ID")
 	thread := flags.String("thread", "", "provider conversation ID")
+	var project *string
+	flags.Func("project", "project for create, draft, track or list", func(value string) error {
+		project = &value
+		return nil
+	})
 	if err := flags.Parse(args); err != nil {
 		return nil, err
 	}
@@ -121,7 +131,15 @@ func run(args []string) (any, error) {
 		return value, err
 	}
 	op := args[0]
+	if project != nil && op != "create" && op != "draft" && op != "track" && op != "list" {
+		return nil, errors.New("--project applies to create, draft, track or list")
+	}
 	switch op {
+	case "project":
+		if len(args) != 3 {
+			return nil, errors.New(usage)
+		}
+		return post("/api/tasks/"+url.PathEscape(args[1])+"/project", map[string]string{"project": args[2]})
 	case "context", "list":
 		if len(args) != 1 {
 			return nil, errors.New(usage)
@@ -181,15 +199,19 @@ func run(args []string) (any, error) {
 	case "context":
 		return session, nil
 	case "list":
-		return c.list(session.SessionID)
+		return c.list(session.SessionID, project)
 	case "track", "create", "draft":
 		if task := os.Getenv("REX_BOARD_TASK_ID"); op == "track" && task != "" {
 			return map[string]string{"state": "existing", "task_id": task}, nil
 		}
-		return post("/api/tracking/intake", domain.Intake{
+		input := domain.Intake{
 			SessionID: session.SessionID, RequestID: args[1], Title: args[2],
 			Description: strings.Join(args[3:], " "), Draft: op == "draft",
-		})
+		}
+		if project != nil {
+			input.Project = *project
+		}
+		return post("/api/tracking/intake", input)
 	case "progress", "review":
 		state := "in_progress"
 		if op == "review" {

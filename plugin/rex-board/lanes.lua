@@ -105,9 +105,14 @@ local function taskCard(s, x, y, w, h, lane, row)
   local line = y + (h >= 6 and 1 or 0)
   if h >= 6 then
     s:write(left, line, card.ref, active and color or c.muted, c.paper, true)
-    local stamp = card.created
-    if inner < 22 then stamp = stamp:sub(1, 5) end
-    s:write(left + inner - width(stamp), line, stamp, c.muted, c.paper)
+    if s.state.project == nil and card.task.project and card.task.project ~= "" then
+      local name = rex.text.truncate(card.task.project, inner - width(card.ref) - 2, "…")
+      s:write(left + inner - width(name), line, name, c.accent, c.paper)
+    else
+      local stamp = card.created
+      if inner < 22 then stamp = stamp:sub(1, 5) end
+      s:write(left + inner - width(stamp), line, stamp, c.muted, c.paper)
+    end
     line = line + (h >= 9 and 2 or 1)
   end
 

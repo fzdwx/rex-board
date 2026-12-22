@@ -20,7 +20,7 @@ local function create(block)
   cache.lanes = { {}, {}, {}, {} }
   cache.count, cache.row, cache.pageSize = 0, 1, 1
   cache.first = { 1, 1, 1, 1 }
-  cache.drafts = {}
+  cache.allDrafts, cache.drafts = {}, {}
   block:every(5, model.refresh)
   model.refresh(block)
 end
@@ -48,12 +48,13 @@ rex.block_type {
   key = input.key,
   on = { paste = input.paste, mouse = input.mouse },
   methods = {
-    ping = function() return { ok = true, version = "rex-board-lua/0.4.0" } end,
+    ping = function() return { ok = true, version = "rex-board-lua/0.5.0" } end,
     status = function(block)
       local session = rex.session.view {}
       return {
         block_id = block.id, session_id = session and session.session_id,
-        api_url = api.url(block), locale = block.state.locale, flavor = "board", dir = "",
+        api_url = api.url(block), locale = block.state.locale, project = block.state.project,
+        flavor = "board", dir = "",
       }
     end,
     snapshot = snapshot,

@@ -15,6 +15,18 @@ return {
   running = "Running",
   unknown = "Unknown",
 
+  allShort = "All",
+  ungroupedShort = "None",
+  allProjects = "All projects",
+  ungrouped = "Ungrouped",
+  filterProject = "Filter by project",
+  projectField = "Project (optional)",
+  editProject = "Edit project",
+  projectAction = "P Project",
+  projectLabel = "Project     %s",
+  save = "Enter  Save",
+  clearProject = "Clear to ungroup",
+
   newTask = "New task",
   newShort = "New",
   searchTasks = "Search tasks",

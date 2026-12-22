@@ -85,4 +85,38 @@ func TestAgentTracking(t *testing.T) {
 	if err != nil || len(list.([]map[string]string)) != 2 {
 		t.Fatalf("list=%v %v", list, err)
 	}
+
+	project := "发布 / R&D"
+	card := call("--project", project, "create", "release", "发布说明")
+	check("project", project, "--project", project, "create", "release", "发布说明")
+	if _, err = run([]string{"--project", "Other", "create", "release", "发布说明"}); err == nil {
+		t.Fatal("request key unexpectedly reused across projects")
+	}
+	draft = call("--project", project, "draft", "prepare", "准备发布")
+	checkList := func(name string, count int) {
+		t.Helper()
+		result, err := run([]string{"--project", name, "list"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		items := result.([]map[string]string)
+		if len(items) != count {
+			t.Fatalf("project %q: %v", name, items)
+		}
+		for _, item := range items {
+			if item["project"] != name {
+				t.Fatalf("unexpected project: %v", item)
+			}
+		}
+	}
+	checkList(project, 2)
+	checkList("", 2)
+	checkList("Other", 0)
+	check("project", project, "confirm", draft["id"].(string))
+	checkList(project, 2)
+	check("project", "Other", "project", card["task_id"].(string), " Other ")
+	checkList("Other", 1)
+	checkList(project, 1)
+	check("project", "", "project", card["task_id"].(string), "")
+	checkList("", 3)
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +33,7 @@ func (server *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/sessions/{sessionID}", server.getSession)
 	mux.HandleFunc("POST /api/tasks", server.createTask)
 	mux.HandleFunc("GET /api/tasks", server.listTasks)
+	mux.HandleFunc("POST /api/tasks/{taskID}/project", server.setProject)
 	mux.HandleFunc("GET /api/board", server.getBoard)
 	mux.HandleFunc("POST /api/tasks/{taskID}/runs", server.createRun)
 	mux.HandleFunc("GET /api/tasks/{taskID}/runs", server.listRuns)
@@ -73,6 +75,7 @@ func (server *Server) createRuntime(response http.ResponseWriter, request *http.
 }
 
 type taskInput struct {
+	Project     string `json:"project"`
 	Title       string `json:"title"`
 	Description string `json:"description"`
 }
@@ -86,7 +89,7 @@ func (server *Server) createTask(response http.ResponseWriter, request *http.Req
 		writeError(response, http.StatusBadRequest, "title is required")
 		return
 	}
-	task, err := server.Store.CreateTask(request.Context(), domain.Task{Title: input.Title, Description: input.Description})
+	task, err := server.Store.CreateTask(request.Context(), domain.Task{Title: input.Title, Description: input.Description, Project: input.Project})
 	if err != nil {
 		writeError(response, http.StatusInternalServerError, err.Error())
 		return
@@ -94,8 +97,38 @@ func (server *Server) createTask(response http.ResponseWriter, request *http.Req
 	writeJSON(response, http.StatusCreated, task)
 }
 
+func (server *Server) setProject(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Project *string `json:"project"`
+	}
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	if input.Project == nil {
+		writeError(w, http.StatusBadRequest, "project is required")
+		return
+	}
+	id := r.PathValue("taskID")
+	project, err := server.Store.SetProject(r.Context(), id, *input.Project)
+	trackingResponse(w, map[string]string{"task_id": id, "project": project}, err)
+}
+
+// An absent project includes everything. An explicit empty value means ungrouped.
+func (server *Server) filteredTasks(r *http.Request) ([]domain.Task, error) {
+	tasks, err := server.Store.ListTasks(r.Context())
+	query := r.URL.Query()
+	if err == nil && query.Has("project") {
+		project := domain.ProjectName(query.Get("project"))
+		tasks = slices.DeleteFunc(tasks, func(task domain.Task) bool { return task.Project != project })
+		if tasks == nil {
+			tasks = []domain.Task{}
+		}
+	}
+	return tasks, err
+}
+
 func (server *Server) listTasks(response http.ResponseWriter, request *http.Request) {
-	tasks, err := server.Store.ListTasks(request.Context())
+	tasks, err := server.filteredTasks(request)
 	if err != nil {
 		writeError(response, http.StatusInternalServerError, err.Error())
 		return
@@ -118,7 +151,7 @@ type boardSnapshot struct {
 }
 
 func (server *Server) getBoard(response http.ResponseWriter, request *http.Request) {
-	tasks, err := server.Store.ListTasks(request.Context())
+	tasks, err := server.filteredTasks(request)
 	if err != nil {
 		writeError(response, http.StatusInternalServerError, err.Error())
 		return
@@ -133,6 +166,10 @@ func (server *Server) getBoard(response http.ResponseWriter, request *http.Reque
 	if err != nil {
 		trackingResponse(response, nil, err)
 		return
+	}
+	if query := request.URL.Query(); query.Has("project") {
+		project := domain.ProjectName(query.Get("project"))
+		board.Drafts = slices.DeleteFunc(board.Drafts, func(d domain.Proposal) bool { return d.Project != project })
 	}
 	updates, err := server.Store.Updates(request.Context())
 	if err != nil {

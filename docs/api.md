@@ -21,6 +21,14 @@ Fetch the full board, including tasks, drafts, runtimes and sessions.
 curl http://127.0.0.1:4318/api/board
 ```
 
+## Projects
+
+Send an optional `project` string in `POST /api/tasks` or `POST /api/tracking/intake`. Drafts carry the name into the task on confirmation. Names are case-sensitive and whitespace is normalized. Retrying an intake with a different project for the same session and request key returns HTTP 409.
+
+Use `GET /api/board?project=Mobile` for matching tasks and drafts or `GET /api/tasks?project=Mobile` for tasks alone. Omit the parameter for all projects. Use `?project=` for ungrouped items. Runtime and session lists cover the entire board.
+
+Send `{"project":"Mobile"}` to `POST /api/tasks/{taskID}/project` to move a task. Send `{"project":""}` to clear it. The operation preserves the task ID, runs and session history.
+
 ## Register a runtime
 
 Use a stable ID to update the same runtime across restarts. Set `workspace` to an existing directory on the service host. For Agy, change the ID, name, `provider` and `executable` to match that runtime.

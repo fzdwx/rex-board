@@ -15,6 +15,18 @@ return {
   running = "执行中",
   unknown = "未知状态",
 
+  allShort = "全部",
+  ungroupedShort = "无",
+  allProjects = "全部项目",
+  ungrouped = "未分组",
+  filterProject = "按项目筛选",
+  projectField = "项目（可选）",
+  editProject = "修改项目",
+  projectAction = "P 项目",
+  projectLabel = "所属项目  %s",
+  save = "Enter  保存",
+  clearProject = "清空即移出项目",
+
   newTask = "新建任务",
   newShort = "新建",
   searchTasks = "搜索任务",

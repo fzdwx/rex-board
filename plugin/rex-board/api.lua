@@ -53,8 +53,14 @@ function api.snapshot(block)
   return board
 end
 
-function api.create(block, title, description)
-  return request(block, "/api/tasks", { title = trim(title), description = trim(description) })
+function api.create(block, title, description, project)
+  return request(block, "/api/tasks", {
+    title = trim(title), description = trim(description), project = trim(project),
+  })
+end
+
+function api.setProject(block, id, project)
+  return request(block, "/api/tasks/" .. id .. "/project", { project = trim(project) })
 end
 
 function api.decide(block, id, state)

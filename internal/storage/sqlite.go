@@ -50,11 +50,26 @@ func (store *Store) Ping(ctx context.Context) error {
 }
 
 func (store *Store) Migrate(ctx context.Context) error {
-	_, err := store.database.ExecContext(ctx, schema)
+	tx, err := store.database.BeginTx(ctx, nil)
 	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, schema); err != nil {
 		return fmt.Errorf("migrate sqlite database: %w", err)
 	}
-	return nil
+	for _, table := range []string{"tasks", "proposals"} {
+		var present bool
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pragma_table_info(?) WHERE name='project')`, table).Scan(&present); err != nil {
+			return err
+		}
+		if !present {
+			if _, err = tx.ExecContext(ctx, "ALTER TABLE "+table+" ADD COLUMN project TEXT NOT NULL DEFAULT ''"); err != nil {
+				return fmt.Errorf("add project to %s: %w", table, err)
+			}
+		}
+	}
+	return tx.Commit()
 }
 
 func (store *Store) RegisterRuntime(ctx context.Context, runtime domain.AgentRuntime) (domain.AgentRuntime, error) {
@@ -250,6 +265,15 @@ func (store *Store) ListSessions(ctx context.Context, runtimeID string) ([]domai
 	return sessions, rows.Err()
 }
 
+func (store *Store) SetProject(ctx context.Context, taskID, project string) (string, error) {
+	var saved string
+	project = domain.ProjectName(project)
+	err := store.database.QueryRowContext(ctx, `UPDATE tasks SET project=?,
+		updated_at=CASE WHEN project=? THEN updated_at ELSE ? END WHERE id=? RETURNING project`,
+		project, project, time.Now().UTC().Format(time.RFC3339Nano), taskID).Scan(&saved)
+	return saved, err
+}
+
 func (store *Store) CreateTask(ctx context.Context, task domain.Task) (domain.Task, error) {
 	return insertTask(ctx, store.database, task)
 }
@@ -265,7 +289,10 @@ func insertTask(ctx context.Context, db interface {
 		task.CreatedAt = now
 	}
 	task.UpdatedAt = now
-	_, err := db.ExecContext(ctx, `INSERT INTO tasks (id, title, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`, task.ID, task.Title, task.Description, task.CreatedAt.Format(time.RFC3339Nano), task.UpdatedAt.Format(time.RFC3339Nano))
+	task.Project = domain.ProjectName(task.Project)
+	_, err := db.ExecContext(ctx, `INSERT INTO tasks (id, title, description, project, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, task.ID, task.Title, task.Description, task.Project,
+		task.CreatedAt.Format(time.RFC3339Nano), task.UpdatedAt.Format(time.RFC3339Nano))
 	if err != nil {
 		return domain.Task{}, fmt.Errorf("save task: %w", err)
 	}
@@ -273,7 +300,7 @@ func insertTask(ctx context.Context, db interface {
 }
 
 func (store *Store) ListTasks(ctx context.Context) ([]domain.Task, error) {
-	rows, err := store.database.QueryContext(ctx, `SELECT id, title, description, created_at, updated_at FROM tasks ORDER BY updated_at DESC, id`)
+	rows, err := store.database.QueryContext(ctx, `SELECT id, title, description, project, created_at, updated_at FROM tasks ORDER BY updated_at DESC, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +309,7 @@ func (store *Store) ListTasks(ctx context.Context) ([]domain.Task, error) {
 	for rows.Next() {
 		var task domain.Task
 		var createdAt, updatedAt string
-		if err := rows.Scan(&task.ID, &task.Title, &task.Description, &createdAt, &updatedAt); err != nil {
+		if err := rows.Scan(&task.ID, &task.Title, &task.Description, &task.Project, &createdAt, &updatedAt); err != nil {
 			return nil, err
 		}
 		var parseErr error

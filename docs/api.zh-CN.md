@@ -21,6 +21,14 @@ Agent 可以直接向 `rex-boardd` 发送请求。下面的示例使用默认服
 curl http://127.0.0.1:4318/api/board
 ```
 
+## 项目
+
+`POST /api/tasks` 和 `POST /api/tracking/intake` 接受可选的 `project` 字符串。确认草稿时，任务继承草稿的项目名。名称区分大小写，首尾空白会被去除，连续空白合并为一个空格。同一会话中使用相同请求键、不同项目名重试时返回 HTTP 409。
+
+用 `GET /api/board?project=Mobile` 筛选任务与草稿，或用 `GET /api/tasks?project=Mobile` 只查询任务。省略参数时返回全部项目，`?project=` 仅返回未分组项。运行环境和会话列表涵盖整个看板。
+
+向 `POST /api/tasks/{taskID}/project` 发送 `{"project":"Mobile"}` 可以修改任务项目，发送 `{"project":""}` 可以清空。任务 ID、执行记录以及会话历史都会保留。
+
 ## 注册运行环境
 
 使用稳定的 ID 可以在重启后更新同一条 Runtime 记录。`workspace` 填写服务端机器上已有的目录。注册 Agy 时，按实际环境修改 ID 和名称，将 `provider` 和 `executable` 改为 `agy`。

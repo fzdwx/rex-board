@@ -52,11 +52,11 @@ func (store *Store) LinkActiveRun(ctx context.Context, runID string, session dom
 	return nil
 }
 
-const proposalFields = "id,session_id,request_id,title,description,state,COALESCE(task_id,'')"
+const proposalFields = "id,session_id,request_id,title,description,project,state,COALESCE(task_id,'')"
 
 func scanProposal(row interface{ Scan(...any) error }) (domain.Proposal, error) {
 	var p domain.Proposal
-	err := row.Scan(&p.ID, &p.SessionID, &p.RequestID, &p.Title, &p.Description, &p.State, &p.TaskID)
+	err := row.Scan(&p.ID, &p.SessionID, &p.RequestID, &p.Title, &p.Description, &p.Project, &p.State, &p.TaskID)
 	p.Draft = p.State == "draft"
 	return p, err
 }
@@ -86,6 +86,7 @@ func checkSession(ctx context.Context, tx *sql.Tx, id string) error {
 // BEGIN IMMEDIATE serializes submissions and decisions for the same request key.
 func (store *Store) Intake(ctx context.Context, input domain.Intake) (domain.Proposal, error) {
 	input.Title = strings.TrimSpace(input.Title)
+	input.Project = domain.ProjectName(input.Project)
 	if input.Title == "" || strings.TrimSpace(input.RequestID) == "" || input.SessionID == "" {
 		return domain.Proposal{}, ErrInput
 	}
@@ -96,7 +97,7 @@ func (store *Store) Intake(ctx context.Context, input domain.Intake) (domain.Pro
 	defer tx.Rollback()
 	p, err := scanProposal(tx.QueryRowContext(ctx, "SELECT "+proposalFields+" FROM proposals WHERE session_id=? AND request_id=?", input.SessionID, input.RequestID))
 	if err == nil {
-		if p.Title != input.Title || p.Description != input.Description {
+		if p.Title != input.Title || p.Description != input.Description || p.Project != input.Project {
 			return p, ErrConflict
 		}
 		return p, nil
@@ -108,8 +109,8 @@ func (store *Store) Intake(ctx context.Context, input domain.Intake) (domain.Pro
 		return p, err
 	}
 	p = domain.Proposal{ID: newID("proposal"), Intake: input, State: "draft"}
-	_, err = tx.ExecContext(ctx, `INSERT INTO proposals(id,session_id,request_id,title,description,state)
-		VALUES(?,?,?,?,?,'draft')`, p.ID, p.SessionID, p.RequestID, p.Title, p.Description)
+	_, err = tx.ExecContext(ctx, `INSERT INTO proposals(id,session_id,request_id,title,description,project,state)
+		VALUES(?,?,?,?,?,?,'draft')`, p.ID, p.SessionID, p.RequestID, p.Title, p.Description, p.Project)
 	if err != nil {
 		return p, err
 	}
@@ -143,7 +144,7 @@ func (store *Store) Decide(ctx context.Context, id, decision string) (domain.Pro
 
 func resolveDraft(ctx context.Context, tx *sql.Tx, p domain.Proposal, decision string) (domain.Proposal, error) {
 	if decision == "created" {
-		task, err := insertTask(ctx, tx, domain.Task{Title: p.Title, Description: p.Description})
+		task, err := insertTask(ctx, tx, domain.Task{Title: p.Title, Description: p.Description, Project: p.Project})
 		if err != nil {
 			return p, err
 		}

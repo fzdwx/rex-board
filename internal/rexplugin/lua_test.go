@@ -39,10 +39,13 @@ func TestLuaBoard(t *testing.T) {
 	defer api.Close()
 
 	socket := "unix://" + filepath.Join(dir, "rex.sock")
+	command := func(args ...string) *exec.Cmd {
+		args = append([]string{"-S", socket, "--autostart=false"}, args...)
+		return exec.Command("rex", args...)
+	}
 	rex := func(args ...string) string {
 		t.Helper()
-		args = append([]string{"-S", socket, "--autostart=false"}, args...)
-		output, err := exec.Command("rex", args...).CombinedOutput()
+		output, err := command(args...).CombinedOutput()
 		if err != nil {
 			t.Fatalf("rex %v: %v\n%s", args, err, output)
 		}
@@ -56,8 +59,8 @@ func TestLuaBoard(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for {
-			output := rex(args...)
-			if strings.Contains(output, needle) {
+			output, err := command(args...).CombinedOutput()
+			if err == nil && strings.Contains(string(output), needle) {
 				return
 			}
 			if time.Now().After(deadline) {
@@ -202,6 +205,73 @@ func TestLuaBoard(t *testing.T) {
 	waitFor(`"locale":"en"`, append(append([]string{"block", "call"}, target...), "status", "{}")...)
 	resize(148, 45)
 	screen("2 / 2 done")
+
+	// Move an existing task, then combine the per-block filter with search.
+	keys("enter", "p")
+	screen("Edit project")
+	rex(append([]string{"send", "--submit", "搜索组"}, target...)...)
+	screen("搜索组")
+	keys("p")
+	screen("Filter by project")
+	screen("Ungrouped")
+	keys("down", "down", "enter")
+	screen("1 / 1 done")
+	keys("/")
+	rex(append([]string{"send", "--submit", "搜索组"}, target...)...)
+	screen("1 / 1 done")
+	keys("esc", "n")
+	screen("Project (optional)")
+	screen("搜索组")
+	rex(append([]string{"send", "--submit", "跟进搜索"}, target...)...)
+	screen("1 / 2 done")
+	// Change the entry point to force a plugin restart, then wait for the
+	// new implementation before checking the persisted language and filter.
+	entry := filepath.Join(dir, "rex-board.lua")
+	code, err := os.ReadFile(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := strings.Replace(string(code), "rex-board-lua/", "reloaded/", 1)
+	if err = os.WriteFile(entry, []byte(changed), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rex("config", "reload")
+	waitFor("reloaded/", append(append([]string{"block", "call"}, target...), "ping", "{}")...)
+	resize(148, 45)
+	screen("1 / 2 done")
+	screen("跟进搜索")
+	resize(34, 10)
+	keys("p")
+	screen("Filter by project")
+	keys("up", "enter")
+	resize(148, 45)
+	screen("1 / 1 done")
+	keys("p", "up", "enter")
+	screen("2 / 3 done")
+	keys("n")
+	rex(append([]string{"send", "自定义分组"}, target...)...)
+	keys("shift+tab")
+	rex(append([]string{"send", "--submit", "Alpha"}, target...)...)
+	screen("2 / 4 done")
+	screen("Alpha")
+	_, err = store.Intake(t.Context(), domain.Intake{SessionID: thread.ID, RequestID: "doc", Title: "补充文档", Project: "Docs", Draft: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys("r", "p", "down", "down", "down", "enter")
+	screen("Docs")
+	screen("0 / 0 done")
+	keys("d")
+	screen("补充文档")
+	screen("Docs")
+	keys("enter")
+	screen("0 / 1 done")
+	keys("enter", "p", "ctrl+u", "enter")
+	screen("Ungrouped")
+	screen("1 / 2 done")
+	keys("l", "p")
+	screen("按项目筛选")
+	screen("全部项目")
 
 	target = newBoard("invalid", "zh-CN")
 	resize(100, 20)
