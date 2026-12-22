@@ -3,6 +3,7 @@ local projects = require("rex-board.projects")
 local lanes = require("rex-board.lanes")
 local screen = require("rex-board.screen")
 local menu = require("rex-board.menu")
+local detail = require("rex-board.detail")
 local panels = require("rex-board.panels")
 
 local width = rex.text.width
@@ -17,12 +18,13 @@ local function header(s, x, w, height)
   local projectX = x
   if w >= 84 then
     projectX = x + 18
-    s:write(x, y, "▇▅▃", c.accent, c.paper, true)
+    s:write(x, y, " B ", c.accent, c.tint, true)
     s:write(x + 5, y, cache.board and cache.board.name or "Rex Board", c.ink, c.paper, true, 10)
-    s:write(x + 16, y, "│", c.line, c.paper)
+    s:write(x + 16, y, "▾", c.accent, c.paper)
   elseif w >= 50 then
     projectX = x + 11
-    s:write(x, y, cache.board and cache.board.name or "Rex Board", c.ink, c.paper, true, 10)
+    s:write(x, y, cache.board and cache.board.name or "Rex Board", c.ink, c.paper, true, 8)
+    s:write(x + 9, y, "▾", c.accent, c.paper)
   end
 
   if projectX > x then s:hit(x, y, projectX - x, 1, "b") end
@@ -91,10 +93,16 @@ local function footer(s, x, w, h)
   end
 
   local hints = {
-    { "H", t.actions, "h" }, { "L", t.switchLanguage, "l" },
-    { "← →", t.columns }, { "↑ ↓", t.selectTask }, { "Enter", t.details, "enter" },
+    { "H", t.actions, "h" }, { "B", t.boards, "b" }, { "L", t.switchLanguage, "l" },
     { "R", t.refresh, "r" }, { "T", s.state.theme == "dark" and t.light or t.dark, "t" },
   }
+  if cache.selected then
+    local quick = {
+      { "E", t.editShort, "e" }, { "M", t.moveShort, "m" }, { "G", t.relationsShort, "g" },
+      { "S", t.sessions, "s" }, { "V", t.splitShort, "v" },
+    }
+    for i, item in ipairs(quick) do table.insert(hints, i + 1, item) end
+  end
   if #cache.drafts > 0 then
     table.insert(hints, 1, { "D", string.format(t.draftCount, #cache.drafts), "d" })
   end
@@ -132,7 +140,13 @@ return function(block, frame)
     s:center(1, math.floor(s.height / 2), s.width, s.t.noSelection, c.muted, c.paper)
     return
   end
-  if s.cache.mode ~= "board" and s.cache.mode ~= "search" and s.cache.mode ~= "projects" then
+  local drawer = s.cache.mode == "detail"
+  local full = s.width
+  if drawer then
+    local panelWidth = math.min(82, math.max(56, math.floor(full * 0.41)))
+    if s.state.source or full - panelWidth < 44 then return detail(s, 1, full) end
+    s.width = full - panelWidth
+  elseif s.cache.mode ~= "board" and s.cache.mode ~= "search" and s.cache.mode ~= "projects" then
     panels.draw(s)
     return
   end
@@ -146,5 +160,10 @@ return function(block, frame)
   local anchor = header(s, x, w, head)
   footer(s, x, w, foot)
   lanes(s, x, head + gap + 1, w, s.height - head - foot - gap * 2)
+  if drawer then
+    local start = s.width + 1
+    s.width = full
+    detail(s, start, full - start + 1)
+  end
   if s.cache.mode == "projects" then projects.draw(s, anchor, head + 1) end
 end

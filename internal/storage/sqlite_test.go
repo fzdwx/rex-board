@@ -206,3 +206,61 @@ func TestConcurrentTaskEdit(t *testing.T) {
 		t.Fatalf("saved %d edits, activity %v, error %v", saved, details.Activity, err)
 	}
 }
+
+func TestSubtaskWithPrerequisite(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "board.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := t.Context()
+	board, err := store.ChangeBoard(ctx, "", domain.Action{Value: "Release"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, err := store.CreateTask(ctx, domain.Task{
+		Fields: domain.Fields{BoardID: board.ID}, Title: "Sign in", Project: "Atlas",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := store.CreateTask(ctx, domain.Task{Title: "Layout"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	action := domain.Action{Revision: parent.Revision, Action: "subtask", Value: "Keyboard", ID: "missing"}
+	if _, err := store.ChangeTask(ctx, parent.ID, action); err == nil {
+		t.Fatal("created child with missing prerequisite")
+	}
+	action.ID = first.ID
+	if _, err := store.ChangeTask(ctx, parent.ID, action); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ChangeTask(ctx, parent.ID, action); !errors.Is(err, ErrConflict) {
+		t.Fatalf("duplicate submit: %v", err)
+	}
+	tasks, err := store.ListTasks(ctx)
+	if err != nil || len(tasks) != 3 {
+		t.Fatalf("expected one new task, got %v, %v", tasks, err)
+	}
+	var child domain.Task
+	for _, task := range tasks {
+		if task.Title == action.Value {
+			child = task
+		}
+	}
+	if child.BoardID != board.ID || child.Project != parent.Project || child.ColumnID != "todo" {
+		t.Fatalf("unexpected subtask: %+v", child)
+	}
+	details, err := store.Details(ctx)
+	if err != nil || len(details.Relations) != 2 {
+		t.Fatalf("relations: %+v, %v", details.Relations, err)
+	}
+	sources := map[string]string{"parent": parent.ID, "blocks": first.ID}
+	for _, edge := range details.Relations {
+		if edge.Target != child.ID || edge.Source != sources[edge.Kind] {
+			t.Fatalf("unexpected edge: %+v", edge)
+		}
+		delete(sources, edge.Kind)
+	}
+}

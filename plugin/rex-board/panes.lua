@@ -10,6 +10,10 @@ function panes.publish(block)
   end
 end
 
+function panes.navigated(block)
+  if block.state.source then block.cache.followed = selections[block.state.source] end
+end
+
 function panes.changed(block)
   local key = block.state.options.api_url
   changes[key] = (changes[key] or 0) + 1
@@ -25,6 +29,8 @@ function panes.follow(block, model)
   end
   if not state.source or cache.mode == "menu" or cache.mode == "editProject" then return end
   local selected = selections[state.source]
+  if selected and selected == cache.followed and cache.mode == "detail" then return end
+  cache.followed = nil
   if selected == nil then selected = state.selected end
   local card = cache.byID and cache.byID[selected]
   if card and not card.task.archived then
@@ -57,8 +63,24 @@ function panes.split(block, menu)
   if block.cache.menu then menu.close(block) end
 end
 
-function panes.terminals()
-  local result = rex.session.list_blocks {}
+-- Only detach sessions that this call attached. Another board may already
+-- be using the destination session in the same plugin VM.
+local function withSession(id, fn)
+  local args = {session_id = id}
+  if rex.call("session.view", args) then return fn(args) end
+  if not rex.call("session.attach", args) then return nil end
+  local result = fn(args)
+  rex.call("session.detach", args)
+  return result
+end
+
+function panes.terminals(id)
+  local result
+  if id then
+    result = withSession(id, function(args) return rex.call("session.list_blocks", args) end)
+  else
+    result = rex.session.list_blocks {}
+  end
   if not result then return nil end
   local choices = {}
   for _, pane in ipairs(result.blocks or {}) do
@@ -70,9 +92,29 @@ function panes.terminals()
   return choices
 end
 
-function panes.jump(id)
-  if not id or id == "" then return "rexError" end
-  if not rex.session.focus_block {block_id = id} then return "terminalMissing" end
+function panes.jump(block, id)
+  if not id or id == "" then return "terminalMissing" end
+  local result = rex.call("target.resolve", {kinds = {"block"}, scope = {session = id}, queries = {id}})
+  local match = result and result.results[1]
+  local target = match and match.target
+  if not target or target.block_id ~= id or not target.window_id then return "terminalMissing" end
+  local current = rex.session.view {}
+  if current and target.session_id == current.session_id then
+    if not rex.session.focus_block {block_id = id} then return "terminalMissing" end
+    return
+  end
+  local info = rex.session.describe_block {block_id = block.id}
+  local owner = info and info.block and info.block.owner
+  if not owner then return "rexError" end
+  local selected = rex.call("client.perform", {
+    client_id = owner, session_id = target.session_id, action = "session.select",
+    args = {session_id = target.session_id, window_id = target.window_id}, timeout_ms = 3000,
+  })
+  if not selected then return "rexError" end
+  local focused = withSession(target.session_id, function(args)
+    return rex.call("session.focus_block", {session_id = args.session_id, block_id = id})
+  end)
+  if not focused then return "terminalMissing" end
 end
 
 return panes

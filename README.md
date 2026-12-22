@@ -4,7 +4,7 @@ English · [简体中文](README.zh-CN.md) · [Roadmap](ROADMAP.md)
 
 Rex Board is a SQLite-backed task board that opens in a Rex tab or split. Agents can send tasks, drafts, progress and results through the CLI or HTTP API. Each task can collect updates from multiple sessions, and one session can work on multiple tasks.
 
-Open a card to see the runtime, provider session ID, prompts, results and errors for each run. Rex Board supports Codex and Agy (Google Antigravity).
+Open a card to see linked sessions, prerequisites, comments, prompts, results and errors. Rex Board supports Codex and Agy (Google Antigravity).
 
 ## Quick start
 
@@ -84,11 +84,15 @@ Press **L** on the board to switch between English (`en`) and Simplified Chinese
 
 New blocks use the `locale` option first, then the first nonempty variable in the Rex Server environment, checking `REX_BOARD_LOCALE`, `LC_ALL`, `LC_MESSAGES` and `LANG` in order. Chinese locales such as `zh_CN.UTF-8` select Simplified Chinese. English is the fallback. Existing boards from the Chinese-only plugin open in Chinese after the upgrade.
 
-Version 0.12.0 starts with **To do**, **In progress**, **In review** and **Done**. Press **B** to switch boards or manage columns. A narrow pane shows cards from one column at a time. Manual moves and agent updates set the task column. Legacy cards with only runs follow the latest run until the first move or progress update.
+Version 0.12.1 starts with **To do**, **In progress**, **In review** and **Done**. Press **B** to switch boards or manage columns. A narrow pane shows cards from one column at a time. Manual moves and agent updates set the task column. Legacy cards with only runs follow the latest run until the first move or progress update.
 
 When you return to a board tab, it draws the cached cards first and checks for changes if the last refresh was at least a second ago. The board also checks every five seconds and keeps the last snapshot visible while offline.
 
 Cards show the most recent progress message or review result, including after acceptance. Until the first message arrives, the card shows the task description. Press **/** to search the full text of the latest message or **Enter** to read the original description and history.
+
+Each board has its own cards and columns. To group work that shares a workflow, use **P** to filter projects on the default board. Clicking a card opens a drawer on the right. In narrow panes the details fill the pane.
+
+For a sign-in redesign, add “Adapt the layout” as a subtask. Then add “Test keyboard navigation” and enter the layout task number as its prerequisite. The parent shows completion and a segmented progress bar. Details group siblings into steps. Tasks within a step can run in parallel. The keyboard card displays “Waiting RB-…” until the layout reaches Done. Click a relationship badge to open the linked task. Dependencies are advisory and allow manual moves and agent updates.
 
 | Action | Controls |
 | --- | --- |
@@ -99,6 +103,9 @@ Cards show the most recent progress message or review result, including after ac
 | Archive or restore | X to confirm archive, U to pick a card to restore |
 | Follow selection in a right-hand detail pane | V, then Esc or Enter in the pane to return |
 | Find sessions, assign roles, find linked tasks, set or open a Rex terminal | S |
+| Open a linked session, choosing one if several are linked | J or click the session row |
+| Create a subtask on the same board and project | K, Tab for description and optional prerequisite number |
+| Link an existing subtask or select a prerequisite | I or W |
 | Manage parent, child, blocking and related tasks | G |
 | Add, edit or delete comments | C |
 | Upload, download or remove files | F |
@@ -129,7 +136,7 @@ rex capture -b BLOCK_ID --trim
 
 Back up SQLite and the adjacent `<database path>.attachments/` directory. Start the new service with the original `-db` path, update the CLI, skill and all Lua files, then reload Rex configuration. Startup assigns existing tasks to the default board with searchable references such as `RB-001`, preserving IDs and history. On an edit conflict, exit the form and press **R** before reopening it.
 
-Press **S** and type Codex, Agy, a runtime name or a session ID. Assign an origin, executor, reviewer or related session. Select a session to see its linked cards. The CLI registers `REX_BLOCK` automatically. Use `rex-board --block block:UUID context` to specify it or **Set Rex terminal** to connect an older session. The picker and jump action operate inside the current Rex session. The last session registered for a terminal owns its jump target. Unlinking preserves history.
+Press **S** and type Codex, Agy, a runtime name or a session ID. Assign an origin, executor, reviewer or related session. Select a session to see its linked cards. The CLI registers `REX_BLOCK` automatically. Use `rex-board --block block:UUID context` to specify it or **Set Rex terminal** to connect an older session. Pick a local terminal or choose another Rex session and then its terminal. Cross-session jumps require a client that supports `session.select`. The last session registered for a terminal owns its jump target. Unlinking preserves history.
 
 **F** uses absolute paths on the Rex Server host. Each file can be up to 32 MiB. Linux file operations use curl and GNU coreutils. Choose a new path for downloads. The daemon stores file content in the attachments directory and records the name, size and SHA-256 in SQLite.
 
@@ -190,7 +197,7 @@ rex.plugin {
 | `cmd/rex-boardd/`, `cmd/rex-board/` | Service and agent CLI |
 | `plugin/rex-board.lua` | Block registration and lifecycle |
 | `plugin/rex-board/api.lua`, `model.lua`, `input.lua` | HTTP requests, board state and input handling |
-| `plugin/rex-board/view.lua`, `lanes.lua`, `projects.lua`, `panels.lua`, `screen.lua` | Layout, cards, project picker, dialogs and terminal drawing |
+| `plugin/rex-board/view.lua`, `lanes.lua`, `detail.lua`, `activity.lua`, `projects.lua`, `panels.lua`, `screen.lua` | Layout, cards, project picker, dialogs and terminal drawing |
 | `menu.lua`, `manage.lua`, `collaboration.lua`, `panes.lua` | Forms, board and task management, sessions, collaboration and split synchronization |
 | `plugin/rex-board/i18n.lua`, `en.lua`, `zh_cn.lua` | Locale selection and translations |
 

@@ -41,6 +41,7 @@ Read `GET /api/tasks/{taskID}` for a single card, including updates, runs, links
 | `/api/tasks/{taskID}/actions` | `edit` accepts any of `title`, `description`, `priority` (P0–P3), `labels` (string), `project`, `assignee`, `due` (YYYY-MM-DD). Omit fields to keep them. Use an empty string to clear optional fields. |
 | Same task endpoint | `move` takes the column `id`, optional destination board ID in `value`, and optional task ID in `before`. Omitting `before` appends the card. `archive` and `restore` preserve history. |
 | Same task endpoint | `link` requires a session record `id` and `kind` of `origin`, `executor`, `reviewer` or `related`. `unlink` takes its `id`. |
+| Same task endpoint | `subtask` takes a title in `value`, optional `description` and an optional prerequisite task’s internal `id`. Creates a to-do on the parent’s board and project and links the tasks in one transaction. Returns the updated parent. |
 | Same task endpoint | `relate` and `unrelate` take the other task’s `id`. The subject is the current task. Use `parent`, `child`, `blocks`, `blocked_by` or `related` for `kind`. A card can have one parent. Blocking is advisory. |
 | Same task endpoint | `comment` and `edit_comment` use `value` for text. Edits and `delete_comment` require the comment activity `id`. Use `return` with feedback in `value` or `accept` on a task in review. |
 | `/api/sessions/{sessionID}/block` | Send `{"block_id":"block:UUID"}` to register a terminal. `POST /api/tracking/context` also accepts `block_id`. |

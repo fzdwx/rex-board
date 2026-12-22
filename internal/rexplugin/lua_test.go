@@ -430,6 +430,48 @@ func TestLuaBoard(t *testing.T) {
 	keys("enter")
 	waitFor(`"active_window_id": "`+terminal.Window+`"`, "session", "inspect", target[1], "--json")
 
+	// Exercise the visible session button and task relationships from the drawer.
+	rex("focus", "-s", target[1], "1")
+	resize(182, 43)
+	var current struct {
+		ID string `json:"task_id"`
+	}
+	if err := json.Unmarshal([]byte(rex("block", "call", "-s", target[1], "-b", target[3], "status", "{}")), &current); err != nil {
+		t.Fatal(err)
+	}
+	tasks, err = store.ListTasks(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range tasks {
+		if task.ID == current.ID {
+			_, err = store.ChangeTask(t.Context(), task.ID, domain.Action{
+				Action: "link", ID: thread.ID, Kind: "executor", Revision: task.Revision,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	keys("r", "enter")
+	screen("J Open session")
+	click(114, 4)
+	waitFor(`"active_window_id": "`+terminal.Window+`"`, "session", "inspect", target[1], "--json")
+	rex("focus", "-s", target[1], "1")
+	keys("k")
+	screen("New subtask")
+	submit("First subtask")
+	screen("Subtasks  0/1")
+	keys("k")
+	rex(append([]string{"send", "Next subtask"}, target...)...)
+	keys("tab", "tab")
+	submit("RB-008")
+	screen("Step 2")
+	screen("Waiting RB-008")
+	keys("esc", "home")
+	screen("Parent RB-")
+	screen("Waiting RB-008")
+
 	target = newBoard("invalid", "zh-CN")
 	resize(100, 20)
 	screen("请检查 api_url 地址")

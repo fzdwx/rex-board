@@ -215,6 +215,9 @@ local function detailKey(block, k)
       model.refresh(block)
       panes.changed(block)
     end
+  elseif k == "r" then
+    cache.formError = nil
+    model.refresh(block)
   elseif k == "y" then
     block:copy(cache.selected.task.id)
     cache.copied = true
@@ -273,7 +276,7 @@ local function key(block, event)
   if mode == "waiting" then return end
   if mode == "board" or mode == "detail" then
     if event.key == "h" or event.key == "shift+/" or event.text == "?" then return manage.open(block, "?") end
-    if event.key:match("^[?emvbsgcfxuz]$") then return manage.open(block, event.key) end
+    if event.key:match("^[?emvbsgcfxuzjkiw+]$") then return manage.open(block, event.key) end
   end
   if mode == "new" then newTaskKey(block, event)
   elseif mode == "projects" then projectKey(block, event)
@@ -304,13 +307,16 @@ local function click(block, hit)
   if action == "menuRow" then
     cache.menu.index = value
     if not cache.menu.save then menu.input(block, {key = "enter"}) end
+  elseif action == "navigate" or action == "j" then
+    manage.open(block, action, value)
   elseif action == "lane" then
+    cache.mode = "board"
     model.select(block, value, cache.row)
   elseif action == "card" then
     local card = cache.lanes[value.lane][value.row]
     if card and card.task.id == value.id then
       model.select(block, value.lane, value.row)
-      key(block, { key = "enter" })
+      boardKey(block, "enter")
     end
   elseif action == "chooseProject" then
     local row = cache.picker.visible[value]
@@ -326,6 +332,7 @@ local function click(block, hit)
   elseif action == "field" then
     cache.focus = value
   else
+    if cache.mode == "detail" and hit.x < cache.drawerX then cache.mode = "board" end
     key(block, { key = action })
   end
 end

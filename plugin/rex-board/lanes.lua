@@ -82,7 +82,9 @@ local function cardFooter(s, card, x, y, w)
     s:write(x, y, badge, color, tint, true, w)
     local space = math.min(14, w - width(badge) - 2)
     if space >= 6 then
-      s:write(x + width(badge) + 2, y, card.latestSession.provider_session_id, c.muted, c.paper, false, space)
+      local ref = card.latestSession.provider_session_id
+      if width(ref) > space then ref = card.stamp:sub(-5) end
+      s:write(x + w - width(ref), y, ref, c.muted, c.paper, false, space)
     end
     return
   end
@@ -107,6 +109,47 @@ local function cardFooter(s, card, x, y, w)
   s:write(x + width(badge) + 2, y, label, c.body, c.paper, false, space)
 end
 
+local function badges(s, card, x, y, w, available)
+  local c, t = s.colors, s.t
+  local count, used = 0, w
+  local function badge(label, fg, bg, target)
+    local size = math.min(width(label) + 2, w)
+    if size + used > w then
+      if count >= available then return end
+      count, used = count + 1, 0
+    end
+    local row, left = y + count - 1, x + used
+    s:fill(left, row, size, 1, bg)
+    s:write(left + 1, row, label, fg, bg, true, size - 2)
+    if target then s:hit(left, row, size, 1, "navigate", target.task.id) end
+    used = used + size + 1
+    return used - 1
+  end
+  local function dependency(cards, label, fg, bg)
+    if not cards[1] then return end
+    local suffix = #cards > 1 and " +" .. (#cards - 1) or ""
+    badge(label .. " " .. cards[1].ref .. suffix, fg, bg, cards[1])
+  end
+  dependency(card.waiting, t.waiting, c.danger, c.dangerTint)
+  if #card.children > 0 and count < available then
+    local size = badge(t.subtasks .. " " .. card.completed .. "/" .. #card.children, c.accent, c.tint)
+    used = w
+    local length = math.min(18, w - size - 1)
+    local n = math.min(#card.children, math.floor((length + 1) / 2))
+    for i = 1, n do
+      local offset = math.floor((i - 1) * (length + 1) / n)
+      local span = math.floor(i * (length + 1) / n) - offset - 1
+      local child = card.children[i]
+      local color = laneColors(c, child.status.lane)
+      if #child.waiting > 0 then color = c.danger end
+      s:write(x + size + 1 + offset, y + count - 1, string.rep("━", span), color, c.paper, true)
+    end
+  end
+  dependency(card.blocks, t.blocking, c.review, c.reviewTint)
+  if card.parent then badge(t.parentTask .. " " .. card.parent.ref, c.active, c.activeTint, card.parent) end
+  return count
+end
+
 local function taskCard(s, x, y, w, h, lane, row)
   local cache, c = s.cache, s.colors
   local card = cache.lanes[lane][row]
@@ -116,13 +159,14 @@ local function taskCard(s, x, y, w, h, lane, row)
   local left, inner = x + pad, w - pad * 2
   s:hit(x, y, w, h, "card", { lane = lane, row = row, id = card.task.id })
   s:fill(x, y, w, h, c.paper)
-  if active then s:fill(x, y, 1, h, color) end
+  if active or #card.waiting > 0 then
+    s:fill(x, y, 1, h, #card.waiting > 0 and c.danger or color)
+  end
 
   local line = y + (h >= 6 and 1 or 0)
   if h >= 6 then
     s:write(left, line, card.ref, active and color or c.muted, c.paper, true)
     local priority = card.task.priority or ""
-    if card.blocked then priority = "! " .. priority end
     local metaWidth = width(card.ref)
     if priority ~= "" then
       s:write(left + metaWidth + 1, line, priority, c.danger, c.paper, true)
@@ -140,19 +184,23 @@ local function taskCard(s, x, y, w, h, lane, row)
   end
 
   local last = y + h - (h >= 6 and 2 or 1)
+  local hasEdges = #card.waiting > 0 or #card.blocks > 0 or card.parent or #card.children > 0
   local title = card.title
-  if h >= 8 and width(title) > inner then
+  if h >= 8 and not hasEdges and width(title) > inner then
     local lines = rex.text.wrap(title, inner)
     s:write(left, line, lines[1], c.ink, c.paper, true, inner)
     title = table.concat(lines, " ", 2)
     line = line + 1
   end
   s:write(left, line, title, c.ink, c.paper, true, inner)
+  if hasEdges then
+    line = line + badges(s, card, left, line + 1, inner, last - line - 1)
+  end
   local body = card.description
   if card.preview then body = s.t[card.previewKey] .. " · " .. card.preview end
   if line + 1 < last and body ~= "" then
     if line + 2 < last and width(body) <= inner then line = line + 1 end
-    if h >= 9 and width(body) > inner and line + 2 < last then
+    if h >= 9 and inner >= 23 and width(body) > inner + 5 and line + 2 < last then
       local lines = rex.text.wrap(body, inner)
       -- Word wrapping can leave just the label above a long CJK sentence.
       local first = lines[1]
@@ -195,7 +243,7 @@ local function laneBody(s, x, y, w, h, lane, cardHeight)
 end
 
 return function(s, x, y, w, h)
-  local compact = w < #s.cache.lanes * 28
+  local compact = w < #s.cache.lanes * 24
   local gap = w >= 126 and 3 or 1
   local headerH = h >= 10 and 3 or 1
   local padding = h >= 12 and 1 or 0

@@ -6,7 +6,7 @@ local collaboration = require("rex-board.collaboration")
 local panes = require("rex-board.panes")
 local manage = {}
 
-local function open(block, shortcut)
+local function open(block, shortcut, value)
   local cache, state = block.cache, block.state
   local t = i18n.messages(state.locale)
   local board = cache.board
@@ -16,8 +16,9 @@ local function open(block, shortcut)
   local lane = state.lane
   local column = cache.columns[lane]
 
+  local previous = cache.mode
   local function finish()
-    cache.mode, cache.menu, cache.formError = "board", nil, nil
+    cache.mode, cache.menu, cache.formError = previous, nil, nil
     model.refresh(block)
     panes.changed(block)
   end
@@ -35,10 +36,12 @@ local function open(block, shortcut)
   local function navigate(id)
     local target = cache.byID[id]
     if not target or target.task.archived then return "invalid" end
-    state.selected, state.board_id, state.project = id, target.task.board_id, nil
-    cache.query, cache.mode, cache.menu = "", "board", nil
+    state.selected, state.board_id = id, target.task.board_id
+    if state.project ~= nil and state.project ~= (target.task.project or "") then state.project = nil end
+    cache.query, cache.mode, cache.menu = "", "detail", nil
+    cache.scroll, cache.copied, cache.formError = 0, false, nil
     model.filter(block, false)
-    panes.changed(block)
+    panes.navigated(block)
   end
 
   local function boardChange(action, create)
@@ -177,9 +180,10 @@ local function open(block, shortcut)
     end)
   end
   add("u", "restore", restore)
+  if shortcut == "navigate" then return navigate(value) end
   if shortcut == "?" then menu.open(block, t.actions .. " · " .. board.name, actions)
   elseif keys[shortcut] then
-    local err = keys[shortcut]()
+    local err = keys[shortcut](value)
     if err then cache.formError, cache.error = err, err end
   end
 end

@@ -10,8 +10,8 @@ local function roleOf(task, id)
   end
 end
 
-local function bind(block, t, session, finish)
-  local terminals = panes.terminals()
+local function bind(block, t, session, finish, sid)
+  local terminals = panes.terminals(sid)
   if not terminals then return "rexError" end
   local rows = {}
   for _, pane in ipairs(terminals) do
@@ -21,23 +21,31 @@ local function bind(block, t, session, finish)
       finish()
     end})
   end
-  menu.open(block, t.bindBlock, rows)
+  if not sid then
+    local current = rex.session.view {}
+    local list = rex.call("session.list", {})
+    for _, other in ipairs(list and list.sessions or {}) do
+      if current and other.session_id ~= current.session_id then
+        table.insert(rows, {label = "↗ " .. other.label, run = function()
+          return bind(block, t, session, finish, other.session_id)
+        end})
+      end
+    end
+  end
+  menu.open(block, session.block_id and t.rebind or t.bindBlock, rows)
 end
 
 local function sessions(block, t, task, change, navigate, finish)
   local cache, rows = block.cache, {}
   for _, session in ipairs(cache.sessionList) do
-    local runtime = cache.runtimes[session.runtime_id]
-    local name = runtime and runtime.name or session.runtime_id
-    local provider = model.providerName(runtime)
-    if provider and not name:lower():find(provider:lower(), 1, true) then name = provider .. " · " .. name end
+    local name = model.sessionName(cache, session)
     local role = roleOf(task, session.id)
     local label = (role and t[role] .. " · " or "") .. name .. "  " .. session.provider_session_id
     table.insert(rows, {label = label, linked = role ~= nil, run = function()
       local options = {}
       if session.block_id then
         table.insert(options, {label = t.jump, run = function()
-          local err = panes.jump(session.block_id)
+          local err = panes.jump(block, session.block_id)
           if not err then menu.close(block) end
           return err
         end})
@@ -82,35 +90,70 @@ local function sessions(block, t, task, change, navigate, finish)
   menu.open(block, t.sessions, rows)
 end
 
-local inverse = { parent = "child", blocks = "blocked_by", related = "related" }
-
-function collaboration.edges(cache, task)
-  local edges = {}
-  for _, edge in ipairs(cache.relations or {}) do
-    local kind, id
-    if edge.source == task.id then kind, id = edge.kind, edge.target
-    elseif edge.target == task.id then kind, id = inverse[edge.kind], edge.source end
-    if id and cache.byID[id] then table.insert(edges, {kind = kind, card = cache.byID[id]}) end
+local function openSession(block, t, task, change, navigate, finish, id)
+  local cache, rows = block.cache, {}
+  local function open(session)
+    local err = panes.jump(block, session.block_id)
+    if err == "terminalMissing" then return bind(block, t, session, finish) end
+    if not err and cache.menu then menu.close(block) end
+    return err
   end
-  return edges
+  for _, link in ipairs(task.links or {}) do
+    local session = cache.sessions[link.session_id]
+    if session then
+      if id == session.id then return open(session) end
+      local label = t[link.role] .. " · " .. model.sessionName(cache, session) .. "  " .. session.provider_session_id
+      table.insert(rows, {label = label, run = function() return open(session) end})
+    end
+  end
+  if #rows == 0 then return sessions(block, t, task, change, navigate, finish) end
+  if #rows == 1 then return rows[1].run() end
+  menu.open(block, t.openSession, rows)
+end
+
+local function choose(block, t, task, change, kind)
+  local choices = {}
+  for _, card in ipairs(block.cache.cards) do
+    if card.task.id ~= task.id and not card.task.archived and (kind ~= "parent" or not card.parent) then
+      table.insert(choices, {label = card.ref .. "  " .. card.title, run = function()
+        return change({action = "relate", kind = kind, id = card.task.id})
+      end})
+    end
+  end
+  menu.open(block, t[kind], choices)
+end
+
+local function subtask(block, t, task, change)
+  menu.form(block, t.newChild .. " · " .. block.cache.selected.ref, {
+    {key = "value", label = t.title},
+    {key = "description", label = t.description},
+    {key = "before", label = t.prerequisite},
+  }, function(fields)
+    local ref = model.line(fields.before):upper():gsub("^RB%-", "")
+    local id
+    if ref ~= "" then
+      local number = tonumber(ref)
+      for _, card in ipairs(block.cache.cards) do
+        if number and card.task.number == number and card.task.id ~= task.id and not card.task.archived then
+          id = card.task.id
+          break
+        end
+      end
+      if not id then return "badPrerequisite" end
+    end
+    if model.line(fields.value) == "" then return "titleRequired" end
+    return change({action = "subtask", value = fields.value, description = fields.description, id = id})
+  end)
 end
 
 local function relations(block, t, task, change, navigate)
   local rows = {}
   for _, kind in ipairs({"parent", "child", "blocks", "blocked_by", "related"}) do
     table.insert(rows, {label = "＋ " .. t[kind], run = function()
-      local choices = {}
-      for _, card in ipairs(block.cache.cards) do
-        if card.task.id ~= task.id and not card.task.archived then
-          table.insert(choices, {label = card.ref .. "  " .. card.title, run = function()
-            return change({action = "relate", kind = kind, id = card.task.id})
-          end})
-        end
-      end
-      menu.open(block, t[kind], choices)
+      choose(block, t, task, change, kind)
     end})
   end
-  for _, edge in ipairs(collaboration.edges(block.cache, task)) do
+  for _, edge in ipairs(block.cache.selected.edges) do
     local card = edge.card
     local label = t[edge.kind] .. " · " .. card.ref .. "  " .. card.title
     table.insert(rows, {label = label, run = function()
@@ -125,7 +168,7 @@ local function relations(block, t, task, change, navigate)
   menu.open(block, t.relations, rows)
 end
 
-local function comments(block, t, task, change)
+local function comments(block, t, task, change, direct)
   local function compose(action, item)
     return function()
       menu.form(block, t[action], {{key = "value", label = t.comment, value = item and item.text}}, function(fields)
@@ -133,6 +176,7 @@ local function comments(block, t, task, change)
       end)
     end
   end
+  if direct then return compose("comment")() end
   local rows = {{label = "＋ " .. t.newComment, run = compose("comment")}}
   for _, item in ipairs(task.activity or {}) do
     if item.kind == "comment" then
@@ -203,6 +247,11 @@ end
 function collaboration.actions(block, t, task, add, change, finish, navigate)
   add("s", "sessions", function() sessions(block, t, task, change, navigate, finish) end)
   if not task then return end
+  add("j", "openSession", function(id) return openSession(block, t, task, change, navigate, finish, id) end)
+  add("k", "newChild", function() subtask(block, t, task, change) end)
+  add("i", "existing", function() choose(block, t, task, change, "parent") end)
+  add("w", "addPrerequisite", function() choose(block, t, task, change, "blocked_by") end)
+  add("+", "newComment", function() comments(block, t, task, change, true) end)
   add("g", "relations", function() relations(block, t, task, change, navigate) end)
   add("c", "comment", function() comments(block, t, task, change) end)
   add("f", "files", function() files(block, t, task, finish) end)

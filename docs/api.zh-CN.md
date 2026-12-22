@@ -41,6 +41,7 @@ curl http://127.0.0.1:4318/api/board
 | `/api/tasks/{taskID}/actions` | `edit` 支持 `title`、`description`、`priority`（P0～P3）、`labels`（字符串）、`project`、`assignee` 和 `due`（YYYY-MM-DD）。省略的字段保留原值，空字符串可清空可选字段。 |
 | 同一任务接口 | `move` 的 `id` 是目标列 ID，可用 `value` 指定目标看板 ID，用 `before` 指定插入位置的任务 ID。省略 `before` 时移至列末。用 `archive` 和 `restore` 归档及恢复。 |
 | 同一任务接口 | `link` 传入会话记录 `id` 和角色 `kind`（`origin`、`executor`、`reviewer` 或 `related`）。`unlink` 传入会话 `id`。 |
+| 同一任务接口 | `subtask` 用 `value` 传入子任务标题，可选 `description` 和前置任务的内部 `id`。在同一个事务内创建待办、继承父任务看板和项目并写入关系。返回更新后的父任务。 |
 | 同一任务接口 | `relate`、`unrelate` 传入另一张卡的 `id`。从当前任务的角度指定 `kind`，可填 `parent`、`child`、`blocks`、`blocked_by` 或 `related`。每张卡最多有一个父任务，阻塞提示允许手动推进。 |
 | 同一任务接口 | `comment`、`edit_comment` 用 `value` 传正文。编辑和 `delete_comment` 还需传评论事件 `id`。对待验收任务使用 `return` 并在 `value` 填写退回意见，或用 `accept` 验收。 |
 | `/api/sessions/{sessionID}/block` | 用 `{"block_id":"block:UUID"}` 登记终端。也可在 `POST /api/tracking/context` 中传入 `block_id`。 |

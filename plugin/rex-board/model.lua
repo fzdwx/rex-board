@@ -48,6 +48,15 @@ function model.providerName(runtime)
   return ({ codex = "Codex", agy = "Agy" })[provider] or provider
 end
 
+function model.sessionName(cache, session)
+  local runtime = cache.runtimes[session.runtime_id]
+  local provider = model.providerName(runtime) or "Agent"
+  local name = model.line(runtime and runtime.name)
+  if name == "" then return provider end
+  if name:lower():find(provider:lower(), 1, true) then return name end
+  return provider .. " · " .. name
+end
+
 function model.source(cache, run)
   local runtime = cache.runtimes[run.runtime_id]
   local session = cache.sessions[run.session_id]
@@ -65,10 +74,61 @@ local function placement(task, updates, runs)
   return status, ({ "todo", "in_progress", "review", "done" })[status.lane]
 end
 
+local inverse = { parent = "child", blocks = "blocked_by", related = "related" }
+
+local function connect(card, kind, other)
+  table.insert(card.edges, {kind = kind, card = other})
+  if other.task.archived then return end
+  if kind == "parent" then
+    table.insert(card.children, other)
+    if other.column == "done" then card.completed = card.completed + 1 end
+  elseif kind == "child" then
+    card.parent = other
+  elseif kind == "blocked_by" and other.column ~= "done" then
+    table.insert(card.waiting, other)
+  elseif kind == "blocks" and card.column ~= "done" then
+    table.insert(card.blocks, other)
+  end
+end
+
+-- Group siblings by dependency depth. A prerequisite outside the parent
+-- still appears on its card, but doesn't create an empty step here.
+local function orderChildren(parent)
+  local degree, ready = {}, {}
+  for _, child in ipairs(parent.children) do
+    local incoming = 0
+    for _, edge in ipairs(child.edges) do
+      if edge.kind == "blocked_by" and edge.card.parent == parent and not edge.card.task.archived then
+        incoming = incoming + 1
+      end
+    end
+    degree[child] = incoming
+    if incoming == 0 then table.insert(ready, child) end
+  end
+  local step = 1
+  while #ready > 0 do
+    local nextStep = {}
+    for _, child in ipairs(ready) do
+      child.step = step
+      for _, edge in ipairs(child.edges) do
+        if edge.kind == "blocks" and degree[edge.card] then
+          degree[edge.card] = degree[edge.card] - 1
+          if degree[edge.card] == 0 then table.insert(nextStep, edge.card) end
+        end
+      end
+    end
+    ready, step = nextStep, step + 1
+  end
+  parent.steps = step - 1
+  table.sort(parent.children, function(a, b)
+    if a.step == b.step then return a.ref < b.ref end
+    return a.step < b.step
+  end)
+end
+
 function model.load(cache, board)
   cache.boards = board.boards or {}
   cache.byID = {}
-  cache.relations = board.relations or {}
   cache.sessionList = board.sessions
   cache.allDrafts = board.drafts or {}
   cache.runtimes = index(board.runtimes)
@@ -119,6 +179,7 @@ function model.load(cache, board)
       }, " "))
     end
     table.insert(cache.cards, {
+      edges = {}, children = {}, waiting = {}, blocks = {}, completed = 0,
       column = column, task = task, runs = runs, status = status, updates = updates, latestSession = latestSession,
       title = model.line(task.title), description = model.line(task.description),
       ref = ref, preview = preview, previewKey = previewKey,
@@ -127,11 +188,15 @@ function model.load(cache, board)
     })
     cache.byID[task.id] = cache.cards[#cache.cards]
   end
-  for _, edge in ipairs(cache.relations) do
+  for _, edge in ipairs(board.relations or {}) do
     local source, target = cache.byID[edge.source], cache.byID[edge.target]
-    if source and not source.task.archived and target and edge.kind == "blocks" and source.column ~= "done" then
-      target.blocked = true
+    if source and target and inverse[edge.kind] then
+      connect(source, edge.kind, target)
+      connect(target, inverse[edge.kind], source)
     end
+  end
+  for _, card in ipairs(cache.cards) do
+    if #card.children > 1 then orderChildren(card) end
   end
 end
 

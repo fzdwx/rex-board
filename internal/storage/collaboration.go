@@ -52,6 +52,8 @@ func (s *Store) ChangeTask(ctx context.Context, id string, a domain.Action) (dom
 			return err
 		case "relate", "unrelate":
 			return relation(ctx, tx, id, a)
+		case "subtask":
+			return addSubtask(ctx, tx, t, a)
 		case "comment":
 			if strings.TrimSpace(a.Value) == "" {
 				return ErrInput
@@ -117,6 +119,31 @@ func (s *Store) mutate(ctx context.Context, id string, a domain.Action, apply fu
 		return t, err
 	}
 	return t, tx.Commit()
+}
+
+func addSubtask(ctx context.Context, tx *sql.Tx, parent domain.Task, a domain.Action) error {
+	child := domain.Task{
+		Fields:  domain.Fields{BoardID: parent.BoardID},
+		Project: parent.Project,
+		Title:   strings.TrimSpace(a.Value),
+	}
+	if child.Title == "" || parent.Archived || a.ID == parent.ID {
+		return ErrInput
+	}
+	if a.Description != nil {
+		child.Description = *a.Description
+	}
+	child, err := insertTask(ctx, tx, child)
+	if err != nil {
+		return err
+	}
+	if err := relation(ctx, tx, parent.ID, domain.Action{Action: "relate", Kind: "parent", ID: child.ID}); err != nil {
+		return err
+	}
+	if a.ID != "" {
+		return relation(ctx, tx, child.ID, domain.Action{Action: "relate", Kind: "blocked_by", ID: a.ID})
+	}
+	return nil
 }
 
 func relation(ctx context.Context, tx *sql.Tx, id string, a domain.Action) error {
