@@ -74,15 +74,19 @@ local function details(s, card, w)
   text("任务 ID   " .. card.task.id, c.muted)
   text("创建时间  " .. model.date(card.task.created_at), c.muted)
   space()
-  if card.origin then
-    local runtime = s.cache.runtimes[card.origin.runtime_id]
-    text("来源  " .. (runtime and runtime.name or card.origin.runtime_id))
-    text("Session   " .. card.origin.provider_session_id)
+  if card.latestSession then
+    local runtime = s.cache.runtimes[card.latestSession.runtime_id]
+    text("最近更新  " .. (runtime and runtime.name or card.latestSession.runtime_id))
+    text("Session   " .. card.latestSession.provider_session_id)
     space()
     text("任务进度", c.ink, true)
     for _, update in ipairs(card.updates) do
       local state = model.workflow[update.state]
       text(model.date(update.created_at, "%m/%d %H:%M") .. "  " .. state.label, c.accent)
+      local session = s.cache.sessions[update.session_id]
+      if session and session.id ~= card.latestSession.id then
+        text("Session   " .. session.provider_session_id, c.muted)
+      end
       paragraph(update.message)
     end
     if #card.runs == 0 then return lines end
@@ -161,53 +165,32 @@ local function detail(s)
   s:button(x + w - 19, bottom, 15, 1, label, c.accent, c.tint, "y")
 end
 
-local function tracking(s)
+local function drafts(s)
   local cache, c = s.cache, s.colors
-  local settings = cache.mode == "settings"
-  local rows = cache[cache.mode]
+  local rows = cache.drafts
   local w, h = math.min(s.width - 2, 82), math.min(s.height - 2, 22)
-  local x, y, bottom = panel(s, w, h, settings and "建卡模式" or "待确认草稿")
+  local x, y, bottom = panel(s, w, h, "待确认草稿")
   local selected = 1
   for i, row in ipairs(rows) do
-    if (row.key or row.id) == cache.trackingID then selected = i end
+    if row.id == cache.draftID then selected = i end
   end
   local row = rows[selected]
   if not row then
     s:write(x, y, "暂无待确认草稿", c.body, c.paper)
     return
   end
-  if settings then
-    local labels = { auto = "自动", confirm = "先确认", manual = "手动", inherit = "继承" }
-    local available = bottom - y - 2
-    local first = math.max(1, selected - available + 1)
-    for i = first, math.min(#rows, first + available - 1) do
-      local entry = rows[i]
-      local bg = i == selected and c.tint or c.paper
-      s:fill(x, y, w - 4, 1, bg)
-      s:write(x, y, entry.label, c.ink, bg, i == selected, w - 12)
-      s:write(x + w - 10, y, labels[entry.mode], c.accent, bg, true)
-      s:hit(x, y, w - 4, 1, "setting", entry.key)
-      y = y + 1
-    end
-    s:write(x, bottom - 2, "↑↓ 选择 · 数字键立即保存", c.muted, c.paper, false, w - 4)
-    local step = math.floor((w - 4) / 4)
-    for i, item in ipairs({ "1自动", "2确认", "3手动", "0继承" }) do
-      s:button(x + (i-1)*step, bottom, step - 1, 1, item, c.accent, c.tint, item:sub(1,1))
-    end
-  else
-    s:write(x, y, "↑↓ " .. selected .. " / " .. #rows, c.muted, c.paper)
-    local session = cache.sessions[row.session_id]
-    if session then
-      s:write(x + 12, y, session.provider_session_id, c.muted, c.paper, false, w - 16)
-    end
-    s:write(x, y + 1, model.line(row.title), c.ink, c.paper, true, w - 4)
-    for i, line in ipairs(rex.text.wrap(model.line(row.description), w - 4)) do
-      if y + i + 1 >= bottom - 1 then break end
-      s:write(x, y + i + 1, line, c.body, c.paper)
-    end
-    s:button(x, bottom, 10, 1, "X 放弃", c.danger, c.dangerTint, "x")
-    s:button(x + w - 18, bottom, 14, 1, "Enter 确认", c.onButton, c.button, "enter")
+  s:write(x, y, "↑↓ " .. selected .. " / " .. #rows, c.muted, c.paper)
+  local session = cache.sessions[row.session_id]
+  if session then
+    s:write(x + 12, y, session.provider_session_id, c.muted, c.paper, false, w - 16)
   end
+  s:write(x, y + 1, model.line(row.title), c.ink, c.paper, true, w - 4)
+  for i, line in ipairs(rex.text.wrap(model.line(row.description), w - 4)) do
+    if y + i + 1 >= bottom - 1 then break end
+    s:write(x, y + i + 1, line, c.body, c.paper)
+  end
+  s:button(x, bottom, 10, 1, "X 放弃", c.danger, c.dangerTint, "x")
+  s:button(x + w - 18, bottom, 14, 1, "Enter 确认", c.onButton, c.button, "enter")
   if cache.formError or cache.error then
     s:write(x, bottom - 1, cache.formError or cache.error, c.danger, c.paper, false, w - 4)
   end
@@ -216,7 +199,7 @@ end
 function panels.draw(s)
   if s.cache.mode == "new" then newTask(s)
   elseif s.cache.mode == "detail" then detail(s)
-  else tracking(s) end
+  else drafts(s) end
 end
 
 return panels

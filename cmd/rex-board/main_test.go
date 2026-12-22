@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/fzdwx/rex-board/internal/domain"
 	"github.com/fzdwx/rex-board/internal/httpapi"
 	"github.com/fzdwx/rex-board/internal/storage"
 )
@@ -47,8 +48,11 @@ func TestAgentTracking(t *testing.T) {
 		}
 	}
 	ctx := call("context")
-	if ctx["policy"].(map[string]any)["mode"] != "auto" {
+	if ctx["session_id"] == nil || ctx["runtime_id"] == nil || ctx["policy"] != nil {
 		t.Fatal(ctx)
+	}
+	if _, err := run([]string{"mode", "manual"}); err == nil {
+		t.Fatal("unexpected mode command")
 	}
 	task := call("track", "item1", "实现搜索")["task_id"].(string)
 	check("task_id", task, "track", "item1", "实现搜索")
@@ -58,29 +62,27 @@ func TestAgentTracking(t *testing.T) {
 	if _, err := run([]string{"progress", task, "late update"}); err == nil {
 		t.Fatal("accepted task reopened")
 	}
-	call("mode", "manual", "global")
-	call("mode", "confirm", "provider", "codex")
-	call("mode", "auto", "runtime", ctx["runtime_id"].(string))
-	call("mode", "manual")
-	check("state", "skipped", "track", "item2", "下一项")
-	check("state", "created", "create", "manual", "明确建卡")
-	call("mode", "inherit")
-	check("state", "created", "track", "item2", "下一项")
-	call("mode", "inherit", "runtime", ctx["runtime_id"].(string))
-	draft := call("track", "item3", "先确认")
+	check("state", "created", "create", "item2", "下一项")
+	draft := call("draft", "item3", "先确认")
+	check("state", "draft", "draft", "item3", "先确认")
 	check("state", "discarded", "discard", draft["id"].(string))
-	check("state", "discarded", "track", "item3", "先确认")
+	check("state", "discarded", "draft", "item3", "先确认")
 	t.Setenv("REX_BOARD_TASK_ID", task)
 	check("task_id", task, "track", "child", "原任务")
+	check("state", "created", "create", "child", "子任务")
 	t.Setenv("REX_BOARD_TASK_ID", "")
 	t.Setenv("CODEX_THREAD_ID", "")
 	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "thread-1")
-	check("state", "skipped", "track", "item1", "Agy")
-	call("mode", "confirm", "provider", "agy")
-	p := call("track", "item1", "Agy")
+	p := call("draft", "item1", "Agy")
 	check("state", "created", "confirm", p["id"].(string))
+	manual, err := store.CreateTask(t.Context(), domain.Task{Title: "手动创建"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("state", "review", "review", manual.ID, "Agy 完成")
+	check("state", "in_progress", "--provider", "codex", "--thread", "thread-1", "progress", manual.ID, "Codex 继续")
 	list, err := run([]string{"list"})
-	if err != nil || len(list.([]map[string]string)) != 1 {
+	if err != nil || len(list.([]map[string]string)) != 2 {
 		t.Fatalf("list=%v %v", list, err)
 	}
 }

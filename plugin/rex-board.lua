@@ -27,7 +27,7 @@ local function create(block)
   cache.lanes = { {}, {}, {}, {} }
   cache.count, cache.row, cache.pageSize = 0, 1, 1
   cache.first = { 1, 1, 1, 1 }
-  cache.settings, cache.drafts = {}, {}
+  cache.drafts = {}
   block:every(5, refresh)
   refresh(block)
 end
@@ -107,47 +107,37 @@ local function scroll(cache, delta)
   cache.scroll = math.max(0, math.min(cache.scroll + delta, cache.detailMax or 0))
 end
 
-local function trackingKey(block, k)
+local function draftKey(block, k)
   local cache = block.cache
   if k == "esc" then
     cache.mode = "board"
     return
   end
-  local rows = cache[cache.mode]
+  local rows = cache.drafts
   local index = 1
   for i, row in ipairs(rows) do
-    if (row.key or row.id) == cache.trackingID then index = i break end
+    if row.id == cache.draftID then index = i break end
   end
   local row = rows[index]
   if not row then return end
   if k == "up" or k == "down" then
     local delta = k == "up" and -1 or 1
     row = rows[(index - 1 + delta) % #rows + 1]
-    cache.trackingID, cache.formError = row.key or row.id, nil
+    cache.draftID, cache.formError = row.id, nil
     return
   end
-  if (row.key or row.id) ~= cache.trackingID then
-    cache.trackingID = row.key or row.id
+  if row.id ~= cache.draftID then
+    cache.draftID = row.id
     cache.formError = "列表已更新，请重新选择"
     return
   end
-  local result, err
-  if cache.mode == "settings" then
-    local mode = ({ ["1"] = "auto", ["2"] = "confirm", ["3"] = "manual", ["0"] = "inherit" })[k]
-    if not mode then return end
-    result, err = api.policy(block, row, mode)
-  elseif k == "enter" or k == "x" then
-    result, err = api.decide(block, row.id, k == "enter" and "created" or "discarded")
-  else
-    return
-  end
+  if k ~= "enter" and k ~= "x" then return end
+  local result, err = api.decide(block, row.id, k == "enter" and "created" or "discarded")
   cache.formError = err
   if result then
-    if cache.mode == "drafts" then
-      cache.mode = "board"
-      if result.task_id then
-        cache.query, block.state.selected = "", result.task_id
-      end
+    cache.mode = "board"
+    if result.task_id then
+      cache.query, block.state.selected = "", result.task_id
     end
     refresh(block)
   end
@@ -156,8 +146,8 @@ end
 local function key(block, event)
   local k = event.key
   local cache, state = block.cache, block.state
-  if cache.mode == "settings" or cache.mode == "drafts" then
-    trackingKey(block, k)
+  if cache.mode == "drafts" then
+    draftKey(block, k)
   elseif cache.mode == "new" then
     if cache.saving then return end
     if k == "esc" then
@@ -194,12 +184,10 @@ local function key(block, event)
     elseif k == "pagedown" then scroll(cache, cache.detailPage)
     elseif k == "home" then cache.scroll = 0
     elseif k == "end" then cache.scroll = cache.detailMax end
-  elseif k == "m" or k == "d" then
+  elseif k == "d" then
     refresh(block)
-    local mode = k == "m" and "settings" or "drafts"
-    local row = cache[mode][1]
-    if row then
-      cache.mode, cache.trackingID, cache.formError = mode, row.key or row.id, nil
+    if cache.drafts[1] then
+      cache.mode, cache.draftID, cache.formError = "drafts", cache.drafts[1].id, nil
     end
   elseif k == "n" then
     beginTask(cache)
@@ -241,9 +229,7 @@ local function click(block, hit)
     if action == "/" then return end
     closeSearch(block, false)
   end
-  if action == "setting" then
-    cache.trackingID, cache.formError = value, nil
-  elseif action == "lane" then
+  if action == "lane" then
     model.select(block, value, cache.row)
   elseif action == "card" then
     local card = cache.lanes[value.lane][value.row]
@@ -297,7 +283,7 @@ rex.block_type {
   key = key,
   on = { paste = paste, mouse = mouse },
   methods = {
-    ping = function() return { ok = true, version = "rex-board-lua/0.3.0" } end,
+    ping = function() return { ok = true, version = "rex-board-lua/0.3.1" } end,
     status = function(block)
       local session = rex.session.view {}
       return {

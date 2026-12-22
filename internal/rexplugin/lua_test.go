@@ -94,6 +94,8 @@ func TestLuaBoard(t *testing.T) {
 
 	resize(148, 45)
 	screen("暂无待办任务")
+	keys("m")
+	screen("暂无待办任务")
 	keys("n", "enter")
 	screen("请填写任务标题")
 	rex(append([]string{"send", "检查会话"}, target...)...)
@@ -125,11 +127,6 @@ func TestLuaBoard(t *testing.T) {
 	resize(50, 18)
 	screen("检查会话")
 
-	keys("m")
-	screen("全局默认")
-	keys("down", "2")
-	screen("先确认")
-	keys("esc")
 	runtime, err := store.RegisterRuntime(t.Context(), domain.AgentRuntime{Provider: domain.RuntimeProviderCodex, Name: "Codex Test"})
 	if err != nil {
 		t.Fatal(err)
@@ -138,7 +135,7 @@ func TestLuaBoard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proposal, err := store.Intake(t.Context(), domain.Intake{SessionID: thread.ID, RequestID: "plan", Title: "确认后建卡"})
+	proposal, err := store.Intake(t.Context(), domain.Intake{SessionID: thread.ID, RequestID: "plan", Title: "确认后建卡", Draft: true})
 	if err != nil || proposal.State != "draft" {
 		t.Fatalf("draft: %+v, %v", proposal, err)
 	}

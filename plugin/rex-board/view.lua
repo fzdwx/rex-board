@@ -80,12 +80,10 @@ local function footer(s, x, w, h)
 
   local hints = {
     { "← →", "切列" }, { "↑ ↓", "选任务" }, { "Enter", "详情", "enter" },
-    { "M", "建卡模式", "m" }, { "R", "刷新", "r" }, { "T", s.state.theme == "dark" and "浅色" or "深色", "t" },
+    { "R", "刷新", "r" }, { "T", s.state.theme == "dark" and "浅色" or "深色", "t" },
   }
   if #cache.drafts > 0 then
     table.insert(hints, 1, { "D", "待确认 " .. #cache.drafts, "d" })
-  elseif w < 58 then
-    table.insert(hints, 1, table.remove(hints, 4))
   end
   if cache.mode == "search" then
     hints = { { "Enter", "筛选", "enter" }, { "Esc", "取消", "esc" } }
@@ -151,11 +149,11 @@ end
 
 local function cardFooter(s, card, x, y, w)
   local c, run = s.colors, card.runs[1]
-  if card.origin and not run then
-    local runtime = s.cache.runtimes[card.origin.runtime_id]
+  if card.latestSession and (not run or (run.status ~= "running" and run.status ~= "queued")) then
+    local runtime = s.cache.runtimes[card.latestSession.runtime_id]
     local label = runtime and runtime.provider or "Agent"
     local color = laneColors(c, card.status.lane)
-    s:write(x, y, label .. " · " .. card.origin.provider_session_id, color, c.paper, false, w)
+    s:write(x, y, label .. " · " .. card.latestSession.provider_session_id, color, c.paper, false, w)
     return
   end
   if not run then

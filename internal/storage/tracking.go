@@ -52,86 +52,12 @@ func (store *Store) LinkActiveRun(ctx context.Context, runID string, session dom
 	return nil
 }
 
-// Resolve against the stored session to prevent mismatched runtime overrides.
-func effectivePolicy(ctx context.Context, db interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, sessionID string) (domain.Policy, error) {
-	var policy domain.Policy
-	err := db.QueryRowContext(ctx, `
-		SELECT COALESCE(s.scope,r.scope,p.scope,'global'),
-		       COALESCE(s.id,r.id,p.id,''),
-		       COALESCE(s.mode,r.mode,p.mode,g.mode,'auto')
-		FROM runtime_sessions rs JOIN agent_runtimes ar ON ar.id=rs.runtime_id
-		LEFT JOIN tracking_policies s ON s.scope='session' AND s.id=rs.id
-		LEFT JOIN tracking_policies r ON r.scope='runtime' AND r.id=ar.id
-		LEFT JOIN tracking_policies p ON p.scope='provider' AND p.id=ar.provider
-		LEFT JOIN tracking_policies g ON g.scope='global' AND g.id=''
-		WHERE rs.id=?`, sessionID).Scan(&policy.Scope, &policy.ID, &policy.Mode)
-	return policy, err
-}
-
-func (store *Store) Policy(ctx context.Context, sessionID string) (domain.Policy, error) {
-	return effectivePolicy(ctx, store.database, sessionID)
-}
-
-func (store *Store) Policies(ctx context.Context) ([]domain.Policy, error) {
-	rows, err := store.database.QueryContext(ctx, `
-		SELECT 'global','',COALESCE((SELECT mode FROM tracking_policies WHERE scope='global'),'auto')
-		UNION ALL SELECT scope,id,mode FROM tracking_policies WHERE scope!='global'`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var policies []domain.Policy
-	for rows.Next() {
-		var p domain.Policy
-		if err := rows.Scan(&p.Scope, &p.ID, &p.Mode); err != nil {
-			return nil, err
-		}
-		policies = append(policies, p)
-	}
-	return policies, rows.Err()
-}
-
-func (store *Store) SetPolicy(ctx context.Context, p domain.Policy) error {
-	switch p.Scope {
-	case "global":
-		if p.ID != "" {
-			return ErrInput
-		}
-	case "provider":
-		if p.ID != "codex" && p.ID != "agy" {
-			return ErrInput
-		}
-	case "runtime":
-		if _, err := store.GetRuntime(ctx, p.ID); err != nil {
-			return err
-		}
-	case "session":
-		if _, err := store.GetSession(ctx, p.ID); err != nil {
-			return err
-		}
-	default:
-		return ErrInput
-	}
-	switch p.Mode {
-	case "inherit":
-		_, err := store.database.ExecContext(ctx, "DELETE FROM tracking_policies WHERE scope=? AND id=?", p.Scope, p.ID)
-		return err
-	case domain.Manual, domain.Confirm, domain.Automatic:
-		_, err := store.database.ExecContext(ctx, `INSERT INTO tracking_policies(scope,id,mode) VALUES(?,?,?)
-			ON CONFLICT(scope,id) DO UPDATE SET mode=excluded.mode`, p.Scope, p.ID, p.Mode)
-		return err
-	default:
-		return ErrInput
-	}
-}
-
 const proposalFields = "id,session_id,request_id,title,description,state,COALESCE(task_id,'')"
 
 func scanProposal(row interface{ Scan(...any) error }) (domain.Proposal, error) {
 	var p domain.Proposal
 	err := row.Scan(&p.ID, &p.SessionID, &p.RequestID, &p.Title, &p.Description, &p.State, &p.TaskID)
+	p.Draft = p.State == "draft"
 	return p, err
 }
 
@@ -152,7 +78,12 @@ func (store *Store) Drafts(ctx context.Context) ([]domain.Proposal, error) {
 	return drafts, rows.Err()
 }
 
-// BEGIN IMMEDIATE serializes retries with approval and changes of policy.
+func checkSession(ctx context.Context, tx *sql.Tx, id string) error {
+	var sessionID string
+	return tx.QueryRowContext(ctx, "SELECT id FROM runtime_sessions WHERE id=?", id).Scan(&sessionID)
+}
+
+// BEGIN IMMEDIATE serializes submissions and decisions for the same request key.
 func (store *Store) Intake(ctx context.Context, input domain.Intake) (domain.Proposal, error) {
 	input.Title = strings.TrimSpace(input.Title)
 	if input.Title == "" || strings.TrimSpace(input.RequestID) == "" || input.SessionID == "" {
@@ -173,12 +104,8 @@ func (store *Store) Intake(ctx context.Context, input domain.Intake) (domain.Pro
 	if !errors.Is(err, sql.ErrNoRows) {
 		return p, err
 	}
-	policy, err := effectivePolicy(ctx, tx, input.SessionID)
-	if err != nil {
+	if err := checkSession(ctx, tx, input.SessionID); err != nil {
 		return p, err
-	}
-	if policy.Mode == domain.Manual && !input.Explicit {
-		return domain.Proposal{State: "skipped"}, nil
 	}
 	p = domain.Proposal{ID: newID("proposal"), Intake: input, State: "draft"}
 	_, err = tx.ExecContext(ctx, `INSERT INTO proposals(id,session_id,request_id,title,description,state)
@@ -186,7 +113,7 @@ func (store *Store) Intake(ctx context.Context, input domain.Intake) (domain.Pro
 	if err != nil {
 		return p, err
 	}
-	if input.Explicit || policy.Mode == domain.Automatic {
+	if !input.Draft {
 		return resolveDraft(ctx, tx, p, "created")
 	}
 	return p, tx.Commit()
@@ -226,6 +153,7 @@ func resolveDraft(ctx context.Context, tx *sql.Tx, p domain.Proposal, decision s
 		}
 	}
 	p.State = decision
+	p.Draft = false
 	_, err := tx.ExecContext(ctx, "UPDATE proposals SET state=?,task_id=NULLIF(?,'') WHERE id=?", p.State, p.TaskID, p.ID)
 	if err != nil {
 		return p, err
@@ -251,9 +179,10 @@ func (store *Store) UpdateTask(ctx context.Context, id string, u domain.Update) 
 	}
 	defer tx.Rollback()
 	var last domain.Update
-	err = tx.QueryRowContext(ctx, `SELECT state,message,COALESCE(session_id,'') FROM task_updates
-		WHERE task_id=? ORDER BY id DESC LIMIT 1`, id).Scan(&last.State, &last.Message, &last.SessionID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(u.state,''),COALESCE(u.message,''),COALESCE(u.session_id,'')
+        FROM tasks t LEFT JOIN task_updates u ON u.task_id=t.id
+        WHERE t.id=? ORDER BY u.id DESC LIMIT 1`, id).Scan(&last.State, &last.Message, &last.SessionID)
+	if err != nil {
 		return err
 	}
 	if last.State != "" && last.State == u.State && last.Message == u.Message && last.SessionID == u.SessionID {
@@ -264,14 +193,11 @@ func (store *Store) UpdateTask(ctx context.Context, id string, u domain.Update) 
 		if u.SessionID == "" || (u.State == "review" && strings.TrimSpace(u.Message) == "") {
 			return ErrInput
 		}
-		var linked bool
-		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM task_updates WHERE task_id=? AND session_id=?
-			UNION ALL SELECT 1 FROM task_runs WHERE task_id=? AND session_id=?)`, id, u.SessionID, id, u.SessionID).Scan(&linked)
-		if err != nil {
-			return err
-		}
-		if !linked || last.State == "done" {
+		if last.State == "done" {
 			return ErrConflict
+		}
+		if err := checkSession(ctx, tx, u.SessionID); err != nil {
+			return err
 		}
 	case "done":
 		if last.State != "review" || u.SessionID != "" {

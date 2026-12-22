@@ -18,31 +18,6 @@ model.workflow = {
   done = { lane = 4, label = "已完成" },
 }
 
-local function settings(board)
-  local rows, overrides = {}, {}
-  for _, p in ipairs(board.policies or {}) do
-    overrides[p.scope .. ":" .. p.id] = p.mode
-  end
-  local function add(scope, id, label)
-    local key = scope .. ":" .. id
-    table.insert(rows, { scope = scope, id = id, key = key, label = label,
-      mode = overrides[key] or "inherit" })
-  end
-  add("global", "", "全局默认")
-  add("provider", "codex", "Codex")
-  add("provider", "agy", "Agy")
-  local providers = {}
-  for _, runtime in ipairs(board.runtimes) do
-    providers[runtime.id] = runtime.provider
-    add("runtime", runtime.id, "环境 · " .. model.line(runtime.name))
-  end
-  for _, session in ipairs(board.sessions) do
-    local provider = providers[session.runtime_id] or ""
-    add("session", session.id, provider .. " · " .. model.line(session.provider_session_id))
-  end
-  return rows
-end
-
 function model.status(run)
   if not run then return states.pending end
   return states[run.status] or { lane = 1, label = "未知状态" }
@@ -76,7 +51,6 @@ end
 
 function model.load(cache, board)
   cache.drafts = board.drafts or {}
-  cache.settings = settings(board)
   cache.runtimes = index(board.runtimes)
   cache.sessions = index(board.sessions)
   cache.synced = model.date(board.generated_at, "%H:%M:%S")
@@ -87,11 +61,11 @@ function model.load(cache, board)
     local status = updates[1] and model.workflow[updates[1].state] or model.status(runs[1])
     local ref = "#" .. task.id:gsub("^task_", ""):sub(1, 6):upper()
     local terms = { task.id, ref, task.title, task.description or "", status.label }
-    local origin
+    local latestSession
     for _, update in ipairs(updates) do
       local session = cache.sessions[update.session_id]
       if session then
-        origin = session
+        latestSession = latestSession or session
         local runtime = cache.runtimes[session.runtime_id]
         table.insert(terms, session.provider_session_id .. " " .. session.id .. " " .. (runtime and runtime.provider or ""))
       end
@@ -103,7 +77,7 @@ function model.load(cache, board)
       }, " "))
     end
     table.insert(cache.cards, {
-      task = task, runs = runs, status = status, updates = updates, origin = origin,
+      task = task, runs = runs, status = status, updates = updates, latestSession = latestSession,
       title = model.line(task.title), description = model.line(task.description),
       ref = ref,
       created = model.date(task.created_at, "%m/%d %H:%M"),

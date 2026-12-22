@@ -26,12 +26,6 @@ func trackingResponse(w http.ResponseWriter, result any, err error) {
 
 func (s *Server) trackingRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/tracking/context", s.trackingContext)
-	mux.HandleFunc("POST /api/tracking/policy", func(w http.ResponseWriter, r *http.Request) {
-		var p domain.Policy
-		if decodeJSON(w, r, &p) {
-			trackingResponse(w, p, s.Store.SetPolicy(r.Context(), p))
-		}
-	})
 	mux.HandleFunc("POST /api/tracking/intake", func(w http.ResponseWriter, r *http.Request) {
 		var input domain.Intake
 		if !decodeJSON(w, r, &input) {
@@ -107,6 +101,5 @@ func (s *Server) trackingContext(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	policy, err := s.Store.Policy(ctx, session.ID)
-	trackingResponse(w, map[string]any{"session_id": session.ID, "runtime_id": runtime.ID, "policy": policy}, err)
+	writeJSON(w, http.StatusOK, map[string]string{"session_id": session.ID, "runtime_id": runtime.ID})
 }

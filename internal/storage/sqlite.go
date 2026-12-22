@@ -532,13 +532,6 @@ CREATE TABLE IF NOT EXISTS task_run_events (
 
 CREATE INDEX IF NOT EXISTS task_run_events_run_id_idx ON task_run_events(run_id, sequence);
 
-CREATE TABLE IF NOT EXISTS tracking_policies (
-    scope TEXT NOT NULL CHECK (scope IN ('global','provider','runtime','session')),
-    id TEXT NOT NULL,
-    mode TEXT NOT NULL CHECK (mode IN ('manual','confirm','auto')),
-    PRIMARY KEY (scope,id)
-);
-
 CREATE TABLE IF NOT EXISTS proposals (
     id TEXT PRIMARY KEY,
     session_id TEXT NOT NULL REFERENCES runtime_sessions(id),

@@ -93,11 +93,7 @@ func TestConcurrentConfirmation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = store.SetPolicy(ctx, domain.Policy{Scope: "session", ID: session.ID, Mode: domain.Confirm})
-	if err != nil {
-		t.Fatal(err)
-	}
-	draft, err := store.Intake(ctx, domain.Intake{SessionID: session.ID, RequestID: "unique", Title: "Feature"})
+	draft, err := store.Intake(ctx, domain.Intake{SessionID: session.ID, RequestID: "unique", Title: "Feature", Draft: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,8 +121,8 @@ func TestConcurrentConfirmation(t *testing.T) {
 	if err != nil || len(tasks) != 1 {
 		t.Fatalf("tasks=%v, %v", tasks, err)
 	}
-	policy, err := reopened.Policy(ctx, session.ID)
-	if err != nil || policy.Mode != domain.Confirm {
-		t.Fatalf("policy=%v, %v", policy, err)
+	again, err := reopened.Intake(ctx, draft.Intake)
+	if err != nil || again.TaskID != tasks[0].ID || again.State != "created" {
+		t.Fatalf("replay=%v, %v", again, err)
 	}
 }

@@ -111,7 +111,6 @@ type boardTask struct {
 
 type boardSnapshot struct {
 	Drafts      []domain.Proposal       `json:"drafts"`
-	Policies    []domain.Policy         `json:"policies"`
 	GeneratedAt time.Time               `json:"generated_at"`
 	Tasks       []boardTask             `json:"tasks"`
 	Runtimes    []domain.AgentRuntime   `json:"runtimes"`
@@ -131,11 +130,6 @@ func (server *Server) getBoard(response http.ResponseWriter, request *http.Reque
 		Sessions:    make([]domain.RuntimeSession, 0),
 	}
 	board.Drafts, err = server.Store.Drafts(request.Context())
-	if err != nil {
-		trackingResponse(response, nil, err)
-		return
-	}
-	board.Policies, err = server.Store.Policies(request.Context())
 	if err != nil {
 		trackingResponse(response, nil, err)
 		return

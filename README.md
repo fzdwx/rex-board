@@ -24,7 +24,6 @@ Agent 建卡后按任务进度进入「待办」「进行中」「待验收」�
 | 新建任务 | N，Tab 切换标题和描述，Enter 保存 |
 | 搜索标题、描述、任务 ID、Agent 或会话 ID | / 或 Ctrl+F，Enter 保留筛选，Esc 取消或清除 |
 | 查看任务详情 | Enter，↑ / ↓ 滚动，Y 复制任务 ID，Esc 返回 |
-| 建卡模式 | M 打开，↑ ↓ 选择范围，1 自动，2 先确认，3 手动，0 恢复继承 |
 | 待确认草稿 | D 打开，↑ ↓ 选择，Enter 建卡，X 放弃 |
 | 验收通过 | 在待验收任务详情里按 A |
 | 刷新数据 | R |
@@ -95,7 +94,7 @@ rex block call -b BLOCK_ID snapshot '{}'
 rex capture -b BLOCK_ID --trim
 ```
 
-## Agent 自动建卡
+## Agent 按需读写看板
 
 在运行 Agent 的机器安装命令行和配套 Skill，确保命令在 PATH 中。服务端和插件需同时更新。
 
@@ -105,21 +104,20 @@ mkdir -p ~/.agents/skills
 cp -R skills/rex-board ~/.agents/skills/
 ```
 
-在 Codex 和 Agy 的个人指令中加入一条规则，要求在明确的开发任务及后续修改中使用 `rex-board` Skill。Agent 判断请求是否属于开发工作，按需调用 CLI。普通问答和设计讨论跳过建卡。已有会话需要加载新规则，或者明确要求使用该 Skill。CLI 默认访问本机 4318 端口，可用 `REX_BOARD_URL` 指定服务。
+Agent 自行决定何时调用 CLI 或 HTTP API。看板保存并展示收到的任务、草稿、进度和结果。CLI 默认访问本机 4318 端口，可用 `REX_BOARD_URL` 指定服务。
 
-服务按 Session、Runtime、Provider、全局的顺序采用首个显式设置，默认自动。设置持久化在 SQLite。手动模式仅在用户明确要求时调用 `create`。半自动模式生成独立草稿，用户确认后创建卡片。确认针对建卡，任务执行仍由原会话负责。自动模式直接建卡并关联当前会话。已有任务的进度和验收独立于建卡策略。
+| 操作 | CLI |
+| --- | --- |
+| 查询会话与任务 | `rex-board context`、`rex-board list` |
+| 直接创建任务 | `rex-board create fix-search "修复搜索" "验证中文关键字匹配"` |
+| 仅提交草稿 | `rex-board draft search-idea "增加拼音搜索"` |
+| 确认或放弃草稿 | `rex-board confirm DRAFT_ID`、`rex-board discard DRAFT_ID` |
+| 更新已有卡片 | `rex-board progress TASK_ID "已定位问题"` |
+| 提交结果供验收 | `rex-board review TASK_ID "已修复，回归测试通过"` |
 
-```bash
-rex-board context
-rex-board mode auto global
-rex-board mode confirm provider agy
-rex-board mode manual
-rex-board mode inherit
-rex-board list
-rex-board track fix-search "修复搜索" "验证中文关键字匹配"
-rex-board progress TASK_ID "已定位问题"
-rex-board review TASK_ID "已修复，回归测试通过"
-```
+`create` 和 `draft` 调用 `POST /api/tracking/intake`，传入 `session_id`、`request_id`、`title` 和可选的 `description`。提交草稿时额外传入 `"draft": true`。同一会话内的请求键唯一，重试返回原记录。兼容命令 `track` 优先返回当前 Run 的任务，独立使用时等价于 `create`。
+
+Agent 也可以直接用已有任务 ID 提交进度或结果。服务通过 `POST /api/tasks/{taskID}/updates` 接收 `session_id`、`state`（`in_progress` 或 `review`）和 `message`，按提交的会话记录历史。验收通过后任务进入已完成。
 
 命令读取 `CODEX_THREAD_ID` 或 `ANTIGRAVITY_CONVERSATION_ID`，也可显式指定 `--provider codex --thread THREAD_ID`。默认按主机和 Provider 注册本地 Runtime，`--runtime ID` 可指定已有 Runtime。一个会话可以处理多张任务卡，同一需求重试时复用请求键、标题和描述。执行 `rex-board --help` 查看全部命令。
 

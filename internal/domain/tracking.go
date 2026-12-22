@@ -1,25 +1,11 @@
 package domain
 
-type TrackingMode string
-
-const (
-	Automatic TrackingMode = "auto"
-	Confirm   TrackingMode = "confirm"
-	Manual    TrackingMode = "manual"
-)
-
-type Policy struct {
-	Scope string       `json:"scope"`
-	ID    string       `json:"id"`
-	Mode  TrackingMode `json:"mode"`
-}
-
 type Intake struct {
 	SessionID   string `json:"session_id"`
 	RequestID   string `json:"request_id"`
 	Title       string `json:"title"`
 	Description string `json:"description,omitempty"`
-	Explicit    bool   `json:"explicit,omitempty"`
+	Draft       bool   `json:"draft,omitempty"`
 }
 
 type Proposal struct {
