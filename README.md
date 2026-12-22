@@ -88,6 +88,8 @@ Wide panes display **To do**, **In progress**, **In review** and **Done** togeth
 
 When you return to a board tab, it draws the cached cards first and checks for changes if the last refresh was at least a second ago. The board also checks every five seconds and keeps the last snapshot visible while offline.
 
+Cards show the most recent progress message or review result, including after acceptance. Until the first message arrives, the card shows the task description. Press **/** to search the full text of the latest message or **Enter** to read the original description and history.
+
 | Action | Controls |
 | --- | --- |
 | Filter projects | P, type to search, ↑ / ↓ to select, Enter to apply, Esc to cancel |

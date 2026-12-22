@@ -60,7 +60,7 @@ rex.block_type {
   key = input.key,
   on = { paste = input.paste, mouse = input.mouse, focus = focus },
   methods = {
-    ping = function() return { ok = true, version = "rex-board-lua/0.6.1" } end,
+    ping = function() return { ok = true, version = "rex-board-lua/0.7.0" } end,
     status = function(block)
       local session = rex.session.view {}
       return {

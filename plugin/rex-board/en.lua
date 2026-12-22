@@ -77,6 +77,7 @@ return {
   latest = "Updated by  %s",
   session = "Session     %s",
   history = "Task updates",
+  updateLabel = "Update",
   runs = "Runs  %d",
   noAgent = "No agent assigned",
   runtime = "Runtime     %s",

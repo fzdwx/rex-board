@@ -68,8 +68,18 @@ function model.load(cache, board)
     local status = updates[1] and model.workflow[updates[1].state] or model.status(runs[1])
     local ref = "#" .. task.id:gsub("^task_", ""):sub(1, 6):upper()
     local terms = { task.id, ref, task.title, task.description or "", task.project or "", i18n.searchTerms(status.key) }
-    local latestSession
+    local latestSession, preview, previewKey, previewAt
     for _, update in ipairs(updates) do
+      -- Newest first. Accepting a review normally adds a message-free entry.
+      if not preview then
+        local message = model.line(update.message)
+        if message ~= "" then
+          preview = message
+          previewAt = update.created_at
+          previewKey = update.state == "review" and "result" or "updateLabel"
+          table.insert(terms, message)
+        end
+      end
       local session = cache.sessions[update.session_id]
       if session then
         latestSession = latestSession or session
@@ -86,8 +96,8 @@ function model.load(cache, board)
     table.insert(cache.cards, {
       task = task, runs = runs, status = status, updates = updates, latestSession = latestSession,
       title = model.line(task.title), description = model.line(task.description),
-      ref = ref,
-      created = model.date(task.created_at, "%m/%d %H:%M"),
+      ref = ref, preview = preview, previewKey = previewKey,
+      stamp = model.date(previewAt or task.created_at, "%m/%d %H:%M"),
       search = table.concat(terms, " "):lower(),
     })
   end

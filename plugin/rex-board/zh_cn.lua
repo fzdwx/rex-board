@@ -77,6 +77,7 @@ return {
   latest = "最近更新  %s",
   session = "会话 ID   %s",
   history = "任务进度",
+  updateLabel = "进度",
   runs = "执行记录  %d",
   noAgent = "尚未分配 Agent",
   runtime = "运行环境  %s",

@@ -115,8 +115,8 @@ local function taskCard(s, x, y, w, h, lane, row)
       local name = rex.text.truncate(card.task.project, inner - width(card.ref) - 4, "…")
       s:button(left + inner - width(name) - 2, line, width(name) + 2, 1, name, c.accent, c.tint, "filterProject", card.task.project)
     else
-      local stamp = card.created
-      if inner < 22 then stamp = stamp:sub(1, 5) end
+      local stamp = card.stamp
+      if inner < 22 then stamp = stamp:sub(-5) end
       s:write(left + inner - width(stamp), line, stamp, c.muted, c.paper)
     end
     line = line + (h >= 9 and 2 or 1)
@@ -131,13 +131,22 @@ local function taskCard(s, x, y, w, h, lane, row)
     line = line + 1
   end
   s:write(left, line, title, c.ink, c.paper, true, inner)
-  if line + 1 < last and card.description ~= "" then
-    local body = card.description
+  local body = card.description
+  if card.preview then body = s.t[card.previewKey] .. " · " .. card.preview end
+  if line + 1 < last and body ~= "" then
     if line + 2 < last and width(body) <= inner then line = line + 1 end
     if h >= 9 and width(body) > inner and line + 2 < last then
       local lines = rex.text.wrap(body, inner)
-      s:write(left, line + 1, lines[1], c.body, c.paper, false, inner)
-      body, line = table.concat(lines, " ", 2), line + 1
+      -- Word wrapping can leave just the label above a long CJK sentence.
+      local first = lines[1]
+      if card.preview and width(first) <= width(s.t[card.previewKey]) + 2 then
+        first = rex.text.truncate(body, inner, "")
+        body = body:sub(#first + 1)
+      else
+        body = table.concat(lines, " ", 2)
+      end
+      s:write(left, line + 1, first, c.body, c.paper, false, inner)
+      line = line + 1
     end
     s:write(left, line + 1, body, c.body, c.paper, false, inner)
   end

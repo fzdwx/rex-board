@@ -189,11 +189,24 @@ func TestLuaBoard(t *testing.T) {
 	if err != nil || len(tasks) != 2 {
 		t.Fatalf("confirmation: %+v, %v", tasks, err)
 	}
+	err = store.UpdateTask(t.Context(), tasks[0].ID, domain.Update{State: "in_progress", SessionID: thread.ID, Message: "检查窗口\n布局"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys("r")
+	screen("Update · 检查窗口 布局")
+	keys("/")
+	rex(append([]string{"send", "--submit", "检查窗口"}, target...)...)
+	screen("Doing 1")
+	screen("Done 0")
+	keys("esc")
 	err = store.UpdateTask(t.Context(), tasks[0].ID, domain.Update{State: "review", SessionID: thread.ID, Message: "验收说明"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys("r", "enter")
+	keys("r")
+	screen("Result · 验收说明")
+	keys("enter")
 	resize(34, 10)
 	screen("Details · In review")
 	screen("Y Copy task ID")
@@ -205,6 +218,7 @@ func TestLuaBoard(t *testing.T) {
 	keys("a")
 	resize(148, 45)
 	screen("2 / 2 完成")
+	screen("执行结果 · 验收说明")
 	keys("l")
 	screen("2 / 2 done")
 	rex("config", "reload")
