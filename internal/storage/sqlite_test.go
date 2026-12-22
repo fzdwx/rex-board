@@ -31,6 +31,40 @@ func TestOpenCreatesRuntimeSessionSchema(t *testing.T) {
 	}
 }
 
+func TestMigrateDropsAssignee(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "board.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := t.Context()
+	task, err := store.CreateTask(ctx, domain.Task{Title: "Ticket", Project: "Mobile"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.database.Exec(`ALTER TABLE task_fields ADD COLUMN assignee TEXT NOT NULL DEFAULT '';
+		UPDATE task_fields SET assignee='old', priority='P1', labels='ui', due='2026-12-24'`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := store.Migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var count int
+	if err := store.database.QueryRow("SELECT count(*) FROM pragma_table_info('task_fields') WHERE name='assignee'").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("unexpected column count %d: %v", count, err)
+	}
+	tasks, err := store.ListTasks(ctx)
+	if err != nil || len(tasks) != 1 {
+		t.Fatalf("tasks after migration: %v, %v", tasks, err)
+	}
+	got := tasks[0]
+	if got.ID != task.ID || got.Number != task.Number || got.Project != task.Project || got.Priority != "P1" || got.Labels != "ui" || got.Due != "2026-12-24" {
+		t.Fatalf("lost task fields: %+v", got)
+	}
+}
+
 func TestStoreListsRuntimesSessionsAndRunEvents(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "rex-board.sqlite"))
 	if err != nil {

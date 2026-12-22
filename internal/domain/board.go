@@ -21,7 +21,6 @@ type Fields struct {
 	Archived bool   `json:"archived"`
 	Priority string `json:"priority"`
 	Labels   string `json:"labels"`
-	Assignee string `json:"assignee"`
 	Due      string `json:"due"`
 }
 
@@ -37,7 +36,6 @@ type Action struct {
 	Project     *string `json:"project"`
 	Priority    *string `json:"priority"`
 	Labels      *string `json:"labels"`
-	Assignee    *string `json:"assignee"`
 	Due         *string `json:"due"`
 }
 

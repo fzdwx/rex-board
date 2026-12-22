@@ -38,7 +38,7 @@ curl http://127.0.0.1:4318/api/board
 | POST 接口 | JSON 字段 |
 | --- | --- |
 | `/api/boards/{boardID}/actions` | `action` 填 `rename` 改看板名或 `add` 新增列，名称填入 `value`。用 `column` 加列 `id` 和 `value` 改列名。用 `move` 加列 `id` 和可选的 `before` 调整顺序。用 `remove` 加列 `id` 删除空自定义列。 |
-| `/api/tasks/{taskID}/actions` | `edit` 支持 `title`、`description`、`priority`（P0～P3）、`labels`（字符串）、`project`、`assignee` 和 `due`（YYYY-MM-DD）。省略的字段保留原值，空字符串可清空可选字段。 |
+| `/api/tasks/{taskID}/actions` | `edit` 支持 `title`、`description`、`priority`（P0～P3）、`labels`（字符串）、`project` 和 `due`（YYYY-MM-DD）。省略的字段保留原值，空字符串可清空可选字段。 |
 | 同一任务接口 | `move` 的 `id` 是目标列 ID，可用 `value` 指定目标看板 ID，用 `before` 指定插入位置的任务 ID。省略 `before` 时移至列末。用 `archive` 和 `restore` 归档及恢复。 |
 | 同一任务接口 | `link` 传入会话记录 `id` 和角色 `kind`（`origin`、`executor`、`reviewer` 或 `related`）。`unlink` 传入会话 `id`。 |
 | 同一任务接口 | `subtask` 用 `value` 传入子任务标题，可选 `description` 和前置任务的内部 `id`。在同一个事务内创建待办、继承父任务看板和项目并写入关系。返回更新后的父任务。 |

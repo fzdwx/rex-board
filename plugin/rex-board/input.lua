@@ -233,6 +233,7 @@ end
 
 local function boardKey(block, k)
   local cache, state = block.cache, block.state
+  if state.session_view and (k == "d" or k == "n" or k == "p") then return end
   if k == "d" then
     model.refresh(block)
     if cache.drafts[1] then
@@ -278,9 +279,15 @@ local function key(block, event)
   if mode == "menu" then return menu.input(block, event) end
   if mode == "waiting" then return end
   if mode == "board" or mode == "detail" then
+    if mode == "detail" and event.key:match("^[1-9]$") then
+      local links = block.cache.selected.task.links or {}
+      local link = links[tonumber(event.key)]
+      if link then return manage.open(block, "j", link.session_id) end
+      return
+    end
     if event.key == "h" or event.key == "shift+/" or event.text == "?" then return manage.open(block, "?") end
     if event.key == "+" and block.cache.selected then return composer.focus(block) end
-    if event.key:match("^[?emvbsgcfxuzjkiwo]$") then return manage.open(block, event.key) end
+    if event.key:match("^[?emvbsgcfxuzjqkiwo]$") then return manage.open(block, event.key) end
   end
   if mode == "new" then newTaskKey(block, event)
   elseif mode == "projects" then projectKey(block, event)
@@ -321,7 +328,7 @@ local function click(block, hit)
   if action == "menuRow" then
     cache.menu.index = value
     if not cache.menu.save then menu.input(block, {key = "enter"}) end
-  elseif action == "navigate" or action == "j" then
+  elseif action == "navigate" or action == "j" or action == "q" then
     manage.open(block, action, value)
   elseif action == "lane" then
     cache.mode = "board"

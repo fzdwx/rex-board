@@ -67,6 +67,11 @@ local function sessions(block, t, task, change, navigate, finish)
           if not err then menu.close(block) end
           return err
         end})
+        table.insert(options, {label = t.sessionTasks, run = function()
+          local err = panes.openSessionTasks(block, session)
+          if not err then menu.close(block) end
+          return err
+        end})
       end
       table.insert(options, {label = t.copySession, run = function()
         block:copy(session.provider_session_id)
@@ -109,10 +114,12 @@ local function sessions(block, t, task, change, navigate, finish)
   menu.open(block, t.sessions, rows)
 end
 
-local function openSession(block, t, task, change, navigate, finish, id)
+local function openSession(block, t, task, change, navigate, finish, id, sidebar)
   local cache, rows = block.cache, {}
   local function open(session)
-    local err = panes.jump(block, session.block_id)
+    local err
+    if sidebar then err = panes.openSessionTasks(block, session)
+    else err = panes.jump(block, session.block_id) end
     if err == "terminalMissing" then return bind(block, t, session, finish) end
     if not err and cache.menu then menu.close(block) end
     return err
@@ -128,7 +135,7 @@ local function openSession(block, t, task, change, navigate, finish, id)
   end
   if #rows == 0 then return sessions(block, t, task, change, navigate, finish) end
   if #rows == 1 then return rows[1].run() end
-  menu.open(block, t.openSession, rows)
+  menu.open(block, sidebar and t.sessionTasks or t.openSession, rows)
 end
 
 local function choose(block, t, task, change, kind)
@@ -263,7 +270,17 @@ end
 function collaboration.actions(block, t, task, add, change, finish, navigate)
   add("s", "sessions", function() sessions(block, t, task, change, navigate, finish) end)
   if not task then return end
-  add("j", "openSession", function(id) return openSession(block, t, task, change, navigate, finish, id) end)
+  if block.state.session_view then
+    add("j", "backTerminal", function(id)
+      if id then return openSession(block, t, task, change, navigate, finish, id) end
+      local err = panes.jump(block, block.state.terminal_id)
+      if not err and block.cache.menu then menu.close(block) end
+      return err
+    end)
+  else
+    add("j", "openSession", function(id) return openSession(block, t, task, change, navigate, finish, id) end)
+    add("q", "sessionTasks", function() return openSession(block, t, task, change, navigate, finish, nil, true) end)
+  end
   add("k", "newChild", function() subtask(block, t, task, change) end)
   add("i", "existing", function() choose(block, t, task, change, "parent") end)
   add("w", "addPrerequisite", function() choose(block, t, task, change, "blocked_by") end)

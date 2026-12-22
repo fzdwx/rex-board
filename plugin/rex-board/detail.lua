@@ -73,9 +73,8 @@ local function content(s, card, w)
     field(0, left, first, key or "e")
     field(half, right, second, "e")
   end
-  fields(t.projectShort, projects.label(t, task.project or ""), t.assignee, task.assignee or "—", "p")
-  fields(t.priorityShort, task.priority or "—", t.dueShort, task.due or "—")
-  if task.labels and task.labels ~= "" then text(t.labels .. "  " .. task.labels, c.active) end
+  fields(t.projectShort, projects.label(t, task.project or ""), t.priorityShort, task.priority or "—", "p")
+  fields(t.dueShort, task.due or "—", t.labels, task.labels or "—")
   if card.description ~= "" then
     section(t.descriptionShort)
     paragraph(task.description, 0)
@@ -83,13 +82,14 @@ local function content(s, card, w)
 
   local links = task.links or {}
   section(t.sessions .. "  " .. #links, "S " .. t.link, "s")
-  for _, entry in ipairs(links) do
+  for index, entry in ipairs(links) do
     local session = s.cache.sessions[entry.session_id]
     if session then
       local name = model.sessionName(s.cache, session)
       local ref = rex.text.truncate(session.provider_session_id, 13, "…")
       local title = model.sessionTitle(s.cache, session) or name
-      link(title, session.block_id and t.open .. " ↗" or t.bindShort, "j", session.id)
+      local key = index <= 9 and tostring(index) .. " " or ""
+      link(title, key .. (session.block_id and t.open .. " ↗" or t.bindShort), "j", session.id)
       part(row(), 1, w - 2, t[entry.role] .. " · " .. name .. "  " .. ref, c.muted, nil, "j", session.id)
     end
   end
@@ -175,7 +175,7 @@ return function(s, start, size)
   local x, w = start + pad, size - 2 * pad
   local tall = s.height >= 20
   local y = tall and 2 or 1
-  local title = string.format(t.taskDetails, model.columnName(t, cache.columns[s.state.lane]))
+  local title = string.format(t.taskDetails, model.columnName(t, card.columnInfo))
   s:fill(start + 1, 1, size - 1, tall and 3 or 1, c.tint)
   local prefix = w >= width(title) + 17 and card.ref .. "  " or ""
   s:write(x, y, prefix .. title, c.accent, c.tint, true, w - 7)
@@ -195,10 +195,15 @@ return function(s, start, size)
   if card.latestSession then
     jump = #(card.task.links or {}) == 1 and not card.latestSession.block_id and t.bindShort or t.openSession
   end
-  toolbar(tall and 5 or 2, {
-    {"J " .. jump, "j", c.onButton, c.button}, {"E " .. t.editShort, "e"},
-    {"M " .. t.moveShort, "m"}, {"H " .. t.actions, "h"}, {"V " .. t.splitShort, "v"},
-  })
+  local tools = {
+    {"J " .. (s.state.session_view and t.backTerminal or jump), "j", c.onButton, c.button},
+    {"E " .. t.editShort, "e"}, {"M " .. t.moveShort, "m"}, {"H " .. t.actions, "h"},
+  }
+  if not s.state.session_view then
+    table.insert(tools, 2, {"Q " .. t.sessionTasks, "q"})
+    table.insert(tools, {"V " .. t.splitShort, "v"})
+  end
+  toolbar(tall and 5 or 2, tools)
   local footer = tall and s.height - 2 or s.height - 1
   local bottom = composer.draw(s, x, footer - (tall and 2 or 1), w) - 1
   if tall then s:fill(start + 1, footer - 1, size - 1, 4, c.canvas) end

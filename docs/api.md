@@ -38,7 +38,7 @@ Read `GET /api/tasks/{taskID}` for a single card, including updates, runs, links
 | POST endpoint | JSON fields |
 | --- | --- |
 | `/api/boards/{boardID}/actions` | `action` is `rename` or `add` with a name in `value`, `column` with column `id` and new `value`, `move` with `id` and optional `before`, or `remove` with the ID of an empty custom column. |
-| `/api/tasks/{taskID}/actions` | `edit` accepts any of `title`, `description`, `priority` (P0–P3), `labels` (string), `project`, `assignee`, `due` (YYYY-MM-DD). Omit fields to keep them. Use an empty string to clear optional fields. |
+| `/api/tasks/{taskID}/actions` | `edit` accepts any of `title`, `description`, `priority` (P0–P3), `labels` (string), `project`, `due` (YYYY-MM-DD). Omit fields to keep them. Use an empty string to clear optional fields. |
 | Same task endpoint | `move` takes the column `id`, optional destination board ID in `value`, and optional task ID in `before`. Omitting `before` appends the card. `archive` and `restore` preserve history. |
 | Same task endpoint | `link` requires a session record `id` and `kind` of `origin`, `executor`, `reviewer` or `related`. `unlink` takes its `id`. |
 | Same task endpoint | `subtask` takes a title in `value`, optional `description` and an optional prerequisite task’s internal `id`. Creates a to-do on the parent’s board and project and links the tasks in one transaction. Returns the updated parent. |

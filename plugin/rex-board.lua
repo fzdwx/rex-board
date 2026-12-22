@@ -18,7 +18,7 @@ local function focus(block, event)
   end)
 end
 
-local function create(block)
+local function create(block, flavor)
   -- Keep version/options compatible with the original Go plugin's state.json.
   local state, cache = block.state, block.cache
   state.locale = i18n.initialLocale(block)
@@ -28,6 +28,8 @@ local function create(block)
   state.options.api_url = api.url(block)
   state.board_id = state.board_id or block.options.board_id or "default"
   state.source = state.source or block.options.source
+  state.session_view = flavor == "session"
+  state.terminal_id = state.terminal_id or block.options.terminal_id
   state.selected = state.selected or block.options.task_id
   state.theme = state.theme or block.options.theme
   state.theme = state.theme == "dark" and "dark" or "light"
@@ -38,12 +40,19 @@ local function create(block)
   cache.cards = {}
   cache.lanes = { {}, {}, {}, {} }
   cache.count, cache.row, cache.pageSize = 0, 1, 1
+  cache.sessions, cache.sessionList = {}, {}
   cache.first = { 1, 1, 1, 1 }
   cache.allDrafts, cache.drafts = {}, {}
   cache.scroll, cache.detailPage, cache.detailMax = 0, 1, 0
-  local selected = state.selected
-  model.filter(block, false)
-  state.selected = selected
+  if state.session_view then
+    cache.columns, cache.lanes, cache.positions = {}, {{}}, {}
+    state.lane = 1
+    panes.registerSession(block)
+  else
+    local selected = state.selected
+    model.filter(block, false)
+    state.selected = selected
+  end
   block:every(5, model.autoRefresh)
   block:every(state.source and 0.2 or 1, function(b)
     panes.follow(b, model)
@@ -81,20 +90,22 @@ local function register(flavor, title)
         source = { type = "string" },
         theme = { type = "string" },
         task_id = { type = "string" },
+        terminal_id = { type = "string" },
       },
       additionalProperties = false,
     },
-    create = create,
+    create = function(block) create(block, flavor) end,
     draw = draw,
     key = input.key,
     on = { paste = input.paste, mouse = input.mouse, focus = focus },
     methods = {
-      ping = function() return { ok = true, version = "rex-board-lua/0.12.2" } end,
+      ping = function() return { ok = true, version = "rex-board-lua/0.12.3" } end,
       clipboard_upload = clipboard.method,
       status = function(block)
         local session = rex.session.view {}
         return {
           comment_task_id = clipboard.target(block),
+          board_session_id = block.state.session_id, terminal_id = block.state.terminal_id,
           block_id = block.id, session_id = session and session.session_id,
           api_url = api.url(block), locale = block.state.locale, project = block.state.project,
           flavor = flavor, dir = "", board_id = block.state.board_id, task_id = block.state.selected,
@@ -108,3 +119,4 @@ end
 
 register("board", "Rex Board")
 register("detail", "Rex Board · Task")
+register("session", "Rex Board · Session")

@@ -8,7 +8,7 @@ Rex Board runs inside Rex. A single Go service owns SQLite and the attachment di
 
 | Scope | What to verify |
 | --- | --- |
-| 0.8 · Tasks | Edit titles, descriptions, priorities P0–P3, labels, assignees and due dates. Move cards, reorder a lane, archive and restore. Preserve task IDs and history. |
+| 0.8 · Tasks | Edit titles, descriptions, priorities P0–P3, labels and due dates. Move cards, reorder a lane, archive and restore. Preserve task IDs and history. |
 | 0.9 · Boards | Create, switch and rename boards. Add, rename, reorder and remove empty custom columns. A right-hand detail block follows selection. Reject stale revisions. |
 | 0.10 · Sessions | Browse Codex and Agy runtimes and sessions, link or unlink a role, navigate both directions and jump to a registered Rex block. |
 | 0.11 · Relationships | Show parent and children, blocking and blocked tasks, and related tasks. Reject cycles. A blocking hint still allows manual progress. |

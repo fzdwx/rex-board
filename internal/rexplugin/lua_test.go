@@ -28,10 +28,6 @@ func TestLuaBoard(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := filepath.Join(dir, "init.lua")
-	if err := os.WriteFile(config, []byte(`rex.plugin { name = "rex-board", module = "rex-board" }`), 0600); err != nil {
-		t.Fatal(err)
-	}
-
 	store, err := storage.Open(filepath.Join(dir, "board.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -39,6 +35,11 @@ func TestLuaBoard(t *testing.T) {
 	defer store.Close()
 	api := httptest.NewServer((&httpapi.Server{Store: store}).Handler())
 	defer api.Close()
+	initLua := fmt.Sprintf(`rex.plugin { name = "rex-board", module = "rex-board" }
+require("rex-board.shortcuts").register({api_url = %q, locale = "en"})`, api.URL)
+	if err := os.WriteFile(config, []byte(initLua), 0600); err != nil {
+		t.Fatal(err)
+	}
 
 	socket := "unix://" + filepath.Join(dir, "rex.sock")
 	command := func(args ...string) *exec.Cmd {
@@ -506,6 +507,10 @@ func TestLuaBoard(t *testing.T) {
 	click(114, 4)
 	waitFor(`"active_window_id": "`+terminal.Window+`"`, "session", "inspect", target[1], "--json")
 	rex("focus", "-s", target[1], "1")
+	keys("q")
+	waitFor("com.fzdwx.rex-board.session", "api", "call", "-s", target[1], "session.list_blocks", "{}")
+	waitFor(`"active_window_id": "`+terminal.Window+`"`, "session", "inspect", target[1], "--json")
+	rex("focus", "-s", target[1], "1")
 	keys("k")
 	screen("New subtask")
 	submit("First subtask")
@@ -519,6 +524,97 @@ func TestLuaBoard(t *testing.T) {
 	keys("esc", "home")
 	screen("Parent RB-")
 	screen("Waiting RB-008")
+
+	// Reopen the same session pane from the menu, then from the terminal.
+	other, err := store.ChangeBoard(t.Context(), "", domain.Action{Value: "Mobile"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sideTask, err := store.CreateTask(t.Context(), domain.Task{Title: "Sidebar ticket", Fields: domain.Fields{BoardID: other.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateTask(t.Context(), sideTask.ID, domain.Update{SessionID: thread.ID, State: "in_progress", Message: "Checking layout"}); err != nil {
+		t.Fatal(err)
+	}
+	keys("esc", "s", "enter")
+	submit("Session tasks")
+	sidebar := func() string {
+		t.Helper()
+		var list struct {
+			Blocks []struct {
+				ID     string `json:"block_id"`
+				Flavor string `json:"flavor"`
+				Window string `json:"window_id"`
+			} `json:"blocks"`
+		}
+		raw := rex("api", "call", "-s", target[1], "session.list_blocks", "{}")
+		if err := json.Unmarshal([]byte(raw), &list); err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, block := range list.Blocks {
+			if block.Flavor == "com.fzdwx.rex-board.session" && block.Window == terminal.Window {
+				ids = append(ids, block.ID)
+			}
+		}
+		if len(ids) != 1 {
+			t.Fatalf("session panes: %v", ids)
+		}
+		return ids[0]
+	}
+	waitFor("com.fzdwx.rex-board.session", "api", "call", "-s", target[1], "session.list_blocks", "{}")
+	target = []string{"-s", target[1], "-b", sidebar()}
+	resize(56, 43)
+	screen("Session tasks")
+	screen("Linked title")
+	screen("Mobile")
+	screen("Checking layout")
+	keys("/", "s", "i", "d", "e", "enter")
+	screen("1 / 1")
+	click(6, 8)
+	screen("Details · In progress")
+	screen("J Terminal")
+	keys("1")
+	waitFor(`"focused_block_id":"`+terminal.Blocks[0]+`"`, "api", "call", "-s", target[1], "session.view", "{}")
+	rex("do", "-b", terminal.Blocks[0], "rex_board_session_tasks")
+	if sidebar() != target[3] {
+		t.Fatal("terminal action did not reuse the session pane")
+	}
+	waitFor(`"focused_block_id":"`+target[3]+`"`, "api", "call", "-s", target[1], "session.view", "{}")
+	keys("esc", "esc", "home", "enter", "r")
+	screen("Sidebar ticket")
+	items, err := store.ListTasks(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range items {
+		if item.ID == sideTask.ID {
+			if _, err := store.ChangeTask(t.Context(), item.ID, domain.Action{Action: "unlink", ID: thread.ID, Revision: item.Revision}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	keys("r", "/", "s", "i", "d", "e", "enter")
+	screen("No matching tasks")
+	keys("esc", "j")
+	waitFor(`"focused_block_id":"`+terminal.Blocks[0]+`"`, "api", "call", "-s", target[1], "session.view", "{}")
+
+	// Switching the agent in the same terminal must replace the list even in details.
+	keys("enter")
+	screen("J Terminal")
+	nextThread, err := store.UpsertSession(t.Context(), domain.RuntimeSession{RuntimeID: runtime.ID, ProviderSessionID: "other-thread"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.BindBlock(t.Context(), nextThread.ID, terminal.Blocks[0]); err != nil {
+		t.Fatal(err)
+	}
+	keys("r")
+	resize(34, 10)
+	screen("No tasks linked to this session")
+	keys("l")
+	screen("这个会话还没有关联任务")
 
 	target = newBoard("invalid", "zh-CN")
 	resize(100, 20)

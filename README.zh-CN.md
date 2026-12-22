@@ -41,6 +41,7 @@ rex.plugin {
   name = "rex-board",
   module = "rex-board"
 }
+require("rex-board.shortcuts").register()
 ```
 
 检查配置并热加载。已有看板会在原标签页恢复，并保留服务地址、当前列、选中的任务、主题和语言。
@@ -84,7 +85,7 @@ rex block new com.fzdwx.rex-board.board '{"api_url":"http://127.0.0.1:4318","loc
 
 新建 Block 时优先使用 `locale` 参数。省略时依次读取 Rex Server 进程环境里的 `REX_BOARD_LOCALE`、`LC_ALL`、`LC_MESSAGES`、`LANG`，取第一个非空值。`zh_CN.UTF-8` 等中文区域设置使用简体中文，其他情况默认英文。旧版中文看板升级后沿用中文。
 
-0.12.2 默认显示「待办」「进行中」「待验收」「已完成」。按 **B** 可以切换看板或调整列。窄屏只显示当前列的卡片。手动移动和 Agent 进度更新都会改变任务所在列。只有执行记录的旧任务在首次移动或更新前按最近一次 Run 归列。
+0.12.3 默认显示「待办」「进行中」「待验收」「已完成」。按 **B** 可以切换看板或调整列。窄屏只显示当前列的卡片。手动移动和 Agent 进度更新都会改变任务所在列。只有执行记录的旧任务在首次移动或更新前按最近一次 Run 归列。
 
 切回看板标签时，先显示缓存的卡片。距上次刷新满 1 秒时，看板会再检查一次更新。看板也会每 5 秒检查更新，断开连接时保留上一次成功同步的数据。
 
@@ -98,12 +99,13 @@ rex block new com.fzdwx.rex-board.board '{"api_url":"http://127.0.0.1:4318","loc
 | --- | --- |
 | 打开操作菜单，直接输入关键词筛选 | H 或 Shift+/，Esc 退出 |
 | 创建、切换或重命名看板，新增、改名、移动列或删除空的自定义列 | B 或点击看板名 |
-| 编辑标题、描述、优先级、标签、负责人和截止日期 | E，Tab 切换，Enter 保存 |
+| 编辑标题、描述、优先级、标签和截止日期 | E，Tab 切换，Enter 保存 |
 | 移列、列内排序或移到其他看板 | M |
 | 归档、恢复 | X 确认归档，U 选择要恢复的卡 |
 | 打开跟随选中任务的右侧详情 | V，右侧按 Esc 或 Enter 回到看板 |
 | 查找会话、关联角色、反查任务、指定或跳转到 Rex 终端 | S |
-| 打开关联会话，多会话时先选择 | J 或点击详情中的会话行，单个已绑定会话可在卡片上点「打开」 |
+| 打开关联会话，多会话时先选择 | J，或在详情中按 1–9 直达对应会话，也可以点击会话行 |
+| 打开会话任务侧栏 | 看板或任务详情按 Q，Agent 终端按 Ctrl+Shift+J |
 | 新建子任务，继承当前看板和项目 | K，Tab 可填写描述和前置任务编号 |
 | 把已有卡片设为子任务、选择前置任务 | I、W |
 | 添加、查看或移除父子、阻塞与普通关联 | G |
@@ -136,6 +138,14 @@ rex capture -b BLOCK_ID --trim
 ## 升级、会话和附件
 
 升级前备份 SQLite 与同目录的 `<数据库路径>.attachments/`。用原来的 `-db` 路径启动新版服务，更新 CLI、Skill 和所有 Lua 文件后热加载。启动时会自动把旧任务放入默认看板，分配可搜索的编号（如 `RB-001`），保留原 ID 和历史。多个设备同时编辑时，遇到冲突请退出编辑，按 **R** 刷新后重新打开。
+
+### 在 Agent 终端查看任务
+
+在已登记的 Codex 或 Agy 终端按 **Ctrl+Shift+J**，或在该终端执行 `rex do -b "$REX_BLOCK" rex_board_session_tasks`。也可以在看板或详情按 **Q**，有多个关联会话时先选择。初次使用时可让 Agent 执行 `rex-board context` 登记终端，或在看板按 **S** 手动绑定。
+
+右侧的 `com.fzdwx.rex-board.session` Block 通过 `terminal_id` 跟随终端当前绑定的 Agent 会话，按最近更新显示各看板中关联的未归档任务。再次打开会复用当前窗口内同一终端、同一服务的侧栏。按 **/** 搜索，单击任务或按 **Enter** 查看详情，按 **C** 评论，按 **F** 查看附件。**Esc** 退出输入或返回列表，**J** 跳回终端。解除关联或归档后任务会从侧栏移除。
+
+远程使用 Rex 时，在客户端也将 `plugin/rex-board/shortcuts.lua` 复制到本地 Rex 配置目录下的 `rex-board/`，在本地 `init.lua` 加入一次 `require("rex-board.shortcuts").register()`，检查并重载配置即可启用终端快捷键。自定义服务地址或语言可写成 `require("rex-board.shortcuts").register({api_url = "http://127.0.0.1:4318", locale = "zh-CN"})`。地址由运行 Block 的服务器访问。
 
 会话列表优先显示登记标题或关联的 Rex 终端标题，缺少标题时使用关联任务、草稿或工作目录。按 **S** 可搜索标题、Codex、Agy、Runtime 名称或完整会话 ID。可以给当前任务关联来源、执行、验收或相关会话。选中会话即可查看关联任务。CLI 从 `REX_BLOCK` 登记终端，也可以用 `rex-board --block block:UUID context` 显式指定。旧会话可在菜单里选「指定 Rex 终端」。可选择当前 Rex 会话的终端，也可先选其他 Rex 会话再选终端。跨会话跳转需要当前客户端支持 `session.select`。同一个终端最后一次登记的会话拥有跳转目标。解除任务关联后，历史记录仍可查看。
 
@@ -205,6 +215,7 @@ rex.plugin {
 | `plugin/rex-board.lua` | Block 注册与生命周期 |
 | `plugin/rex-board/api.lua`、`model.lua`、`input.lua` | HTTP 请求、看板状态与输入处理 |
 | `plugin/rex-board/view.lua`、`lanes.lua`、`projects.lua`、`panels.lua`、`screen.lua` | 布局、卡片、项目选择器、弹窗与终端绘制 |
+| `session_view.lua`、`shortcuts.lua` | 会话任务列表、终端快捷键与侧栏复用 |
 | `composer.lua`、`clipboard.lua` | 评论输入与剪贴板附件上传 |
 | `menu.lua`、`manage.lua`、`collaboration.lua`、`panes.lua` | 表单、任务与看板管理、会话与协作、分屏同步 |
 | `plugin/rex-board/i18n.lua`、`en.lua`、`zh_cn.lua` | 语言选择与中英文文案 |

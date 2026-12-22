@@ -10,11 +10,14 @@ local function open(block, shortcut, value)
   local cache, state = block.cache, block.state
   local t = i18n.messages(state.locale)
   local board = cache.board
+  if not board and state.session_view and shortcut == "j" then
+    cache.formError = panes.jump(block, state.terminal_id)
+  end
   if not board then return end
   local card = cache.selected
   local task = card and card.task
   local lane = state.lane
-  local column = cache.columns[lane]
+  local column = card and card.columnInfo or cache.columns[lane]
 
   local previous = cache.mode
   local function finish()
@@ -36,6 +39,10 @@ local function open(block, shortcut, value)
   local function navigate(id)
     local target = cache.byID[id]
     if not target or target.task.archived then return "invalid" end
+    if state.session_view and not target.linked[state.session_id] then
+      cache.formError = "outsideSession"
+      return cache.formError
+    end
     state.selected, state.board_id = id, target.task.board_id
     if state.project ~= nil and state.project ~= (target.task.project or "") then state.project = nil end
     cache.query, cache.mode, cache.menu = "", "detail", nil
@@ -103,7 +110,7 @@ local function open(block, shortcut, value)
 
   local function edit()
     local fields = {}
-    for _, key in ipairs({"title", "description", "priority", "labels", "assignee", "due"}) do
+    for _, key in ipairs({"title", "description", "priority", "labels", "due"}) do
       table.insert(fields, {key = key, label = t[key], value = task[key]})
     end
     menu.form(block, t.edit .. " · " .. card.ref, fields, function(values)
@@ -126,13 +133,13 @@ local function open(block, shortcut, value)
       end
     end
     local list, index = cache.lanes[lane], cache.row
-    if index > 1 then
+    if not state.session_view and index > 1 then
       local before = list[index - 1].task.id
       table.insert(rows, {label = "↑ " .. t.up, run = function()
         return change({action = "move", id = column.id, before = before})
       end})
     end
-    if index < #list then
+    if not state.session_view and index < #list then
       local after = list[index + 2]
       table.insert(rows, {label = "↓ " .. t.down, run = function()
         return change({action = "move", id = column.id, before = after and after.task.id})
@@ -168,9 +175,9 @@ local function open(block, shortcut, value)
   if task then
     add("e", "edit", edit)
     add("m", "move", move)
-    add("v", "split", function() return panes.split(block, menu) end)
+    if not state.session_view then add("v", "split", function() return panes.split(block, menu) end) end
   end
-  add("b", "boards", boards)
+  if not state.session_view then add("b", "boards", boards) end
   collaboration.actions(block, t, task, add, change, finish, navigate)
   if task then
     add("x", "archive", function()
@@ -179,7 +186,7 @@ local function open(block, shortcut, value)
       end}})
     end)
   end
-  add("u", "restore", restore)
+  if not state.session_view then add("u", "restore", restore) end
   if shortcut == "navigate" then return navigate(value) end
   if shortcut == "?" then menu.open(block, t.actions .. " · " .. board.name, actions)
   elseif keys[shortcut] then

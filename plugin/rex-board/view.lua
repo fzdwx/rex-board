@@ -1,5 +1,6 @@
 local i18n = require("rex-board.i18n")
 local projects = require("rex-board.projects")
+local sessionView = require("rex-board.session_view")
 local lanes = require("rex-board.lanes")
 local screen = require("rex-board.screen")
 local menu = require("rex-board.menu")
@@ -98,6 +99,7 @@ local function footer(s, x, w, h)
   }
   if cache.selected then
     local quick = {
+      { "J", t.openSession, "j" }, { "Q", t.sessionTasks, "q" },
       { "E", t.editShort, "e" }, { "M", t.moveShort, "m" }, { "G", t.relationsShort, "g" },
       { "S", t.sessions, "s" }, { "V", t.splitShort, "v" },
     }
@@ -128,6 +130,10 @@ end
 local function scene(s, drawer)
   local c = s.colors
   local full = s.width
+  if s.state.session_view then
+    if drawer then return detail(s, 1, full) end
+    return sessionView(s)
+  end
   if drawer then
     local panelWidth = math.min(82, math.max(56, math.floor(full * 0.41)))
     if s.state.source or full - panelWidth < 44 then return detail(s, 1, full) end

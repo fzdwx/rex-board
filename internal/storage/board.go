@@ -157,13 +157,13 @@ const effectiveColumn = `COALESCE(NULLIF(f.column_id,''),(SELECT CASE status
  FROM task_runs WHERE task_id=t.id ORDER BY created_at DESC,rowid DESC LIMIT 1),'todo')`
 
 const taskQuery = `SELECT t.id,t.title,t.description,t.project,t.created_at,t.updated_at,
- f.number,f.revision,f.board_id, ` + effectiveColumn + `,f.position,f.archived,f.priority,f.labels,f.assignee,f.due
+ f.number,f.revision,f.board_id, ` + effectiveColumn + `,f.position,f.archived,f.priority,f.labels,f.due
  FROM tasks t JOIN task_fields f ON t.id=f.task_id`
 
 func readTask(row scanner) (domain.Task, error) {
 	var t domain.Task
 	var created, updated string
-	err := row.Scan(&t.ID, &t.Title, &t.Description, &t.Project, &created, &updated, &t.Number, &t.Revision, &t.BoardID, &t.ColumnID, &t.Position, &t.Archived, &t.Priority, &t.Labels, &t.Assignee, &t.Due)
+	err := row.Scan(&t.ID, &t.Title, &t.Description, &t.Project, &created, &updated, &t.Number, &t.Revision, &t.BoardID, &t.ColumnID, &t.Position, &t.Archived, &t.Priority, &t.Labels, &t.Due)
 	if err != nil {
 		return t, err
 	}
@@ -203,7 +203,6 @@ func editTask(ctx context.Context, tx *sql.Tx, t domain.Task, a domain.Action) e
 	assign(&t.Project, a.Project)
 	assign(&t.Priority, a.Priority)
 	assign(&t.Labels, a.Labels)
-	assign(&t.Assignee, a.Assignee)
 	assign(&t.Due, a.Due)
 	if t.Title == "" || !slices.Contains([]string{"", "P0", "P1", "P2", "P3"}, t.Priority) {
 		return ErrInput
@@ -217,7 +216,7 @@ func editTask(ctx context.Context, tx *sql.Tx, t domain.Task, a domain.Action) e
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE task_fields SET priority=?,labels=?,assignee=?,due=? WHERE task_id=?", t.Priority, t.Labels, t.Assignee, t.Due, t.ID)
+	_, err = tx.ExecContext(ctx, "UPDATE task_fields SET priority=?,labels=?,due=? WHERE task_id=?", t.Priority, t.Labels, t.Due, t.ID)
 	return err
 }
 

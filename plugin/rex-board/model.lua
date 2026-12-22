@@ -146,6 +146,9 @@ end
 
 function model.load(cache, board)
   cache.boards = board.boards or {}
+  local boards = index(cache.boards)
+  local columns = {}
+  for _, boardInfo in ipairs(cache.boards) do columns[boardInfo.id] = index(boardInfo.columns) end
   cache.byID = {}
   cache.sessionList = board.sessions
   cache.sessionTitles = {}
@@ -161,7 +164,7 @@ function model.load(cache, board)
     local ref = "#" .. task.id:gsub("^task_", ""):sub(1, 6):upper()
     local terms = { task.id, ref, task.title, task.description or "", task.project or "", i18n.searchTerms(status.key) }
     if task.number then ref = string.format("RB-%03d", task.number) end
-    table.insert(terms, table.concat({ task.priority or "", task.labels or "", task.assignee or "", task.due or "" }, " "))
+    table.insert(terms, table.concat({ task.priority or "", task.labels or "", task.due or "" }, " "))
     table.insert(terms, ref)
     local linked = {}
     for _, link in ipairs(task.links or {}) do
@@ -171,6 +174,13 @@ function model.load(cache, board)
       end
       local session = cache.sessions[link.session_id]
       if session then table.insert(terms, session.provider_session_id .. " " .. session.id) end
+    end
+    if not task.links then
+      for _, records in ipairs({updates, runs}) do
+        for _, record in ipairs(records) do
+          if record.session_id then linked[record.session_id] = true end
+        end
+      end
     end
     local latestSession, preview, previewKey, previewAt
     for _, update in ipairs(updates) do
@@ -200,7 +210,10 @@ function model.load(cache, board)
         provider or "", runtime, session, run.runtime_id or "", run.session_id or "",
       }, " "))
     end
+    local boardID = task.board_id or "default"
     table.insert(cache.cards, {
+      linked = linked, board = boards[boardID],
+      columnInfo = (columns[boardID] or {})[column] or {id = column},
       edges = {}, children = {}, waiting = {}, blocks = {}, completed = 0,
       column = column, task = task, runs = runs, status = status, updates = updates, latestSession = latestSession,
       title = model.line(task.title), description = model.line(task.description),
@@ -232,6 +245,12 @@ function model.select(block, lane, row)
   cache.row = math.max(1, math.min(row, #cards))
   cache.selected = cards[cache.row]
   state.selected = cache.selected and cache.selected.task.id
+  if state.session_view then
+    cache.board = cache.selected and cache.selected.board
+    state.board_id = cache.board and cache.board.id
+    cache.columns, cache.positions = cache.board and cache.board.columns or {}, {}
+    for i, column in ipairs(cache.columns) do cache.positions[column.id] = i end
+  end
   if cache.composing ~= state.selected then cache.composing = nil end
   if cache.transfer and cache.transfer.task ~= state.selected then cache.transfer = nil end
   panes.publish(block)
@@ -244,7 +263,46 @@ function model.columnName(t, column)
   return t[column.id] or t.custom
 end
 
+local function filterSession(block, searching)
+  local cache, state = block.cache, block.state
+  local session
+  for _, item in ipairs(cache.sessionList) do
+    if state.terminal_id and item.block_id == state.terminal_id then session = item break end
+  end
+  local sessionID = session and session.id
+  if state.session_id ~= sessionID then
+    state.session_id, state.selected, cache.query = sessionID, nil, ""
+    cache.mode, cache.menu, cache.formError = "board", nil, nil
+    cache.row, cache.first[1] = 1, 1
+  end
+  cache.sessionLabel = session and (model.sessionTitle(cache, session, true) or session.provider_session_id)
+  local query = model.line(cache.query):lower()
+  local cards = {}
+  for _, card in ipairs(cache.cards) do
+    if card.linked[sessionID] and not card.task.archived
+      and (query == "" or card.search:find(query, 1, true)) then
+      table.insert(cards, card)
+    end
+  end
+  table.sort(cards, function(a, b)
+    local left = a.task.updated_at or a.task.created_at or ""
+    local right = b.task.updated_at or b.task.created_at or ""
+    if left == right then return a.task.id < b.task.id end
+    return left > right
+  end)
+  cache.lanes, cache.count = {cards}, #cards
+  local selected
+  for i, card in ipairs(cards) do
+    if card.task.id == state.selected then selected = i break end
+  end
+  if not selected and cache.mode ~= "search" then
+    cache.mode, cache.menu, cache.formError = "board", nil, nil
+  end
+  model.select(block, 1, selected or (searching and 1) or cache.row)
+end
+
 function model.filter(block, searching)
+  if block.state.session_view then return filterSession(block, searching) end
   local cache, state = block.cache, block.state
   local query = model.line(cache.query):lower()
   cache.board = cache.boards and cache.boards[1]

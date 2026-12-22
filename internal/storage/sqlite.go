@@ -89,6 +89,15 @@ func (store *Store) Migrate(ctx context.Context) error {
 	if _, err = tx.ExecContext(ctx, boardSchema); err != nil {
 		return fmt.Errorf("migrate board: %w", err)
 	}
+	var hasAssignee bool
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pragma_table_info('task_fields') WHERE name='assignee')`).Scan(&hasAssignee); err != nil {
+		return err
+	}
+	if hasAssignee {
+		if _, err = tx.ExecContext(ctx, "ALTER TABLE task_fields DROP COLUMN assignee"); err != nil {
+			return fmt.Errorf("remove task assignee: %w", err)
+		}
+	}
 	return tx.Commit()
 }
 

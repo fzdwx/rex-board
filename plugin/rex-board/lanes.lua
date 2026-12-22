@@ -96,7 +96,7 @@ local function cardFooter(s, card, x, y, w, location)
     return
   end
   if not run then
-    s:write(x, y, s.t.unassigned, c.muted, c.paper)
+    s:write(x, y, s.t.noAgent, c.muted, c.paper)
     return
   end
 

@@ -16,7 +16,6 @@ CREATE TABLE IF NOT EXISTS task_fields (
  archived INTEGER NOT NULL DEFAULT 0,
  priority TEXT NOT NULL DEFAULT '',
  labels TEXT NOT NULL DEFAULT '',
- assignee TEXT NOT NULL DEFAULT '',
  due TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS task_order ON task_fields(board_id, column_id, position);

@@ -1,9 +1,9 @@
+local shortcuts = require("rex-board.shortcuts")
 local panes = {}
 local selections = {}
 local changes = {}
 
--- Both flavors run inside the same Rex plugin VM. Only exchange the selection
--- and a refresh counter, so a closed pane never retains a whole board snapshot.
+-- All board panes share a Rex plugin VM. Keep only identifiers and counters here.
 function panes.publish(block)
   if not block.state.source then
     selections[block.id] = block.state.selected or false
@@ -132,6 +132,25 @@ function panes.jump(block, id)
     return rex.call("session.focus_block", {session_id = args.session_id, block_id = id})
   end)
   if not focused then return "terminalMissing" end
+end
+
+local registered = {}
+
+function panes.registerSession(block)
+  registered[block.id] = {terminal_id = block.state.terminal_id, api_url = block.state.options.api_url}
+end
+
+function panes.openSessionTasks(block, session)
+  local target = resolve(session.block_id)
+  if not target then return "terminalMissing" end
+  local state = block.state
+  local id = withSession(target.session_id, function(args)
+    return shortcuts.open(args.session_id, target.block_id, {
+      api_url = state.options.api_url, locale = state.locale, theme = state.theme,
+    }, registered)
+  end)
+  if not id then return "rexError" end
+  return panes.jump(block, id)
 end
 
 return panes

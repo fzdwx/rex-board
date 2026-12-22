@@ -10,6 +10,7 @@ Choose the operations that fit the conversation. Commands return JSON. Use `rex-
 | Operation | Command |
 | --- | --- |
 | Show the current runtime and session | `rex-board context` |
+| Open the session task pane on request in a Rex terminal | `rex do -b "$REX_BLOCK" rex_board_session_tasks` |
 | List cards and drafts linked to this session | `rex-board list` |
 | Create a task | `rex-board create KEY "title" "description"` |
 | Create or list within a project | `rex-board --project NAME create KEY "title"` or `rex-board --project NAME list` |
