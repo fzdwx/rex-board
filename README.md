@@ -103,7 +103,7 @@ For a sign-in redesign, add “Adapt the layout” as a subtask. Then add “Tes
 | Archive or restore | X to confirm archive, U to pick a card to restore |
 | Follow selection in a right-hand detail pane | V, then Esc or Enter in the pane to return |
 | Find sessions, assign roles, find linked tasks, set or open a Rex terminal | S |
-| Open a linked session, choosing one if several are linked | J or click the session row |
+| Open a linked session, choosing one if several are linked | J or click the session row. A single bound session also has an Open button on the card. |
 | Create a subtask on the same board and project | K, Tab for description and optional prerequisite number |
 | Link an existing subtask or select a prerequisite | I or W |
 | Manage parent, child, blocking and related tasks | G |

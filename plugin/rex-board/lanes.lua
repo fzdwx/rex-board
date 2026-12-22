@@ -72,7 +72,7 @@ local function emptyLane(s, x, y, w, h, lane)
   end
 end
 
-local function cardFooter(s, card, x, y, w)
+local function cardFooter(s, card, x, y, w, location)
   local c, run = s.colors, card.runs[1]
   if card.latestSession and (not run or (run.status ~= "running" and run.status ~= "queued")) then
     local runtime = s.cache.runtimes[card.latestSession.runtime_id]
@@ -80,10 +80,17 @@ local function cardFooter(s, card, x, y, w)
     local color, tint = laneColors(c, card.status.lane)
     local badge = " " .. label .. " "
     s:write(x, y, badge, color, tint, true, w)
-    local space = math.min(14, w - width(badge) - 2)
-    if space >= 6 then
+    local space = w - width(badge) - 1
+    local jump = s.t.open .. " ↗"
+    if card.latestSession.block_id and #(card.task.links or {}) == 1 and space >= width(jump) + 2 then
+      local size = width(jump) + 2
+      s:button(x + w - size, y, size, 1, jump, c.accent, c.tint, "cardSession", location)
+    elseif space >= 6 then
       local ref = card.latestSession.provider_session_id
-      if width(ref) > space then ref = card.stamp:sub(-5) end
+      if width(ref) > math.min(space, 14) then
+        if not s.state.project and (card.task.project or "") ~= "" then ref = card.stamp:sub(-5)
+        else ref = rex.text.truncate(ref, math.min(space, 12), "…") end
+      end
       s:write(x + w - width(ref), y, ref, c.muted, c.paper, false, space)
     end
     return
@@ -157,7 +164,8 @@ local function taskCard(s, x, y, w, h, lane, row)
   local color = laneColors(c, laneKind(s, lane))
   local pad = w >= 38 and 3 or 2
   local left, inner = x + pad, w - pad * 2
-  s:hit(x, y, w, h, "card", { lane = lane, row = row, id = card.task.id })
+  local location = {lane = lane, row = row, id = card.task.id}
+  s:hit(x, y, w, h, "card", location)
   s:fill(x, y, w, h, c.paper)
   if active or #card.waiting > 0 then
     s:fill(x, y, 1, h, #card.waiting > 0 and c.danger or color)
@@ -215,7 +223,7 @@ local function taskCard(s, x, y, w, h, lane, row)
     end
     s:write(left, line + 1, body, c.body, c.paper, false, inner)
   end
-  if h >= 2 then cardFooter(s, card, left, last, inner) end
+  if h >= 2 then cardFooter(s, card, left, last, inner, location) end
 end
 
 local function laneBody(s, x, y, w, h, lane, cardHeight)

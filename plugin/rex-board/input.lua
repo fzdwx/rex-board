@@ -312,11 +312,12 @@ local function click(block, hit)
   elseif action == "lane" then
     cache.mode = "board"
     model.select(block, value, cache.row)
-  elseif action == "card" then
+  elseif action == "card" or action == "cardSession" then
     local card = cache.lanes[value.lane][value.row]
     if card and card.task.id == value.id then
       model.select(block, value.lane, value.row)
       boardKey(block, "enter")
+      if action == "cardSession" then manage.open(block, "j") end
     end
   elseif action == "chooseProject" then
     local row = cache.picker.visible[value]
