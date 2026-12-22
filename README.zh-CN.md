@@ -1,6 +1,6 @@
 # Rex Board
 
-[English](README.md) · 简体中文
+[English](README.md) · 简体中文 · [版本路线图](ROADMAP.zh-CN.md)
 
 Rex Board 是一个用 SQLite 存储数据的任务看板，可以在 Rex 标签页或分屏里打开。Agent 可通过 CLI 或 HTTP API 提交任务、草稿、进度和结果。一个会话可以处理多张任务卡，同一张卡也可以汇总多个会话的更新。
 

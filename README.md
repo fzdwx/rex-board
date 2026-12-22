@@ -1,6 +1,6 @@
 # Rex Board
 
-English · [简体中文](README.zh-CN.md)
+English · [简体中文](README.zh-CN.md) · [Roadmap](ROADMAP.md)
 
 Rex Board is a SQLite-backed task board that opens in a Rex tab or split. Agents can send tasks, drafts, progress and results through the CLI or HTTP API. Each task can collect updates from multiple sessions, and one session can work on multiple tasks.
 
