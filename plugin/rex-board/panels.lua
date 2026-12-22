@@ -6,9 +6,7 @@ local function panel(s, w, h, title)
   local c = s.colors
   local x = math.floor((s.width - w) / 2) + 1
   local y = math.floor((s.height - h) / 2) + 1
-  s:fill(1, 1, s.width, s.height, c.overlay)
-  s:fill(x + 1, y + 1, w, h, c.shadow)
-  s:fill(x, y, w, h, c.paper)
+  s:modal(x, y, w, h)
   local row = y + (h >= 13 and 1 or 0)
   s:fill(x, y, w, h >= 13 and 3 or 1, c.tint)
   s:write(x + 2, row, title, c.accent, c.tint, true, w - 12)

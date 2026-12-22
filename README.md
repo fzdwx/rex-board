@@ -84,7 +84,7 @@ Press **L** on the board to switch between English (`en`) and Simplified Chinese
 
 New blocks use the `locale` option first, then the first nonempty variable in the Rex Server environment, checking `REX_BOARD_LOCALE`, `LC_ALL`, `LC_MESSAGES` and `LANG` in order. Chinese locales such as `zh_CN.UTF-8` select Simplified Chinese. English is the fallback. Existing boards from the Chinese-only plugin open in Chinese after the upgrade.
 
-Version 0.12.1 starts with **To do**, **In progress**, **In review** and **Done**. Press **B** to switch boards or manage columns. A narrow pane shows cards from one column at a time. Manual moves and agent updates set the task column. Legacy cards with only runs follow the latest run until the first move or progress update.
+Version 0.12.2 starts with **To do**, **In progress**, **In review** and **Done**. Press **B** to switch boards or manage columns. A narrow pane shows cards from one column at a time. Manual moves and agent updates set the task column. Legacy cards with only runs follow the latest run until the first move or progress update.
 
 When you return to a board tab, it draws the cached cards first and checks for changes if the last refresh was at least a second ago. The board also checks every five seconds and keeps the last snapshot visible while offline.
 
@@ -107,7 +107,8 @@ For a sign-in redesign, add “Adapt the layout” as a subtask. Then add “Tes
 | Create a subtask on the same board and project | K, Tab for description and optional prerequisite number |
 | Link an existing subtask or select a prerequisite | I or W |
 | Manage parent, child, blocking and related tasks | G |
-| Add, edit or delete comments | C |
+| Write a comment | C or click the input at the bottom of task details. Enter sends, Shift+Enter or Ctrl+J inserts a line break |
+| Edit or delete a comment | O or click Manage comments in Activity |
 | Upload, download or remove files | F |
 | Request changes to work in review | Z, enter feedback and let the agent resubmit |
 | Filter projects | P, type to search, ↑ / ↓ to select, Enter to apply, Esc to cancel |
@@ -136,11 +137,17 @@ rex capture -b BLOCK_ID --trim
 
 Back up SQLite and the adjacent `<database path>.attachments/` directory. Start the new service with the original `-db` path, update the CLI, skill and all Lua files, then reload Rex configuration. Startup assigns existing tasks to the default board with searchable references such as `RB-001`, preserving IDs and history. On an edit conflict, exit the form and press **R** before reopening it.
 
-Press **S** and type Codex, Agy, a runtime name or a session ID. Assign an origin, executor, reviewer or related session. Select a session to see its linked cards. The CLI registers `REX_BLOCK` automatically. Use `rex-board --block block:UUID context` to specify it or **Set Rex terminal** to connect an older session. Pick a local terminal or choose another Rex session and then its terminal. Cross-session jumps require a client that supports `session.select`. The last session registered for a terminal owns its jump target. Unlinking preserves history.
+Session rows show the registered title or live Rex terminal title, falling back to a linked task, draft or workspace. Press **S** and type a title, Codex, Agy, a runtime name or a full session ID. Assign an origin, executor, reviewer or related session. Select a session to see its linked cards. The CLI registers `REX_BLOCK` automatically. Use `rex-board --block block:UUID context` to specify it or **Set Rex terminal** to connect an older session. Pick a local terminal or choose another Rex session and then its terminal. Cross-session jumps require a client that supports `session.select`. The last session registered for a terminal owns its jump target. Unlinking preserves history.
 
 **F** uses absolute paths on the Rex Server host. Each file can be up to 32 MiB. Linux file operations use curl and GNU coreutils. Choose a new path for downloads. The daemon stores file content in the attachments directory and records the name, size and SHA-256 in SQLite.
 
-On your Mac, copy an image and run `bash scripts/copy-image.sh` in a local checkout. It replaces the clipboard image with a PNG data URL. In Rex choose **F → Upload file**, paste, check the size and press Enter. This bridge uses the Rex text paste event. For large images, upload through the CLI.
+### Comments and Mac clipboard
+
+Paste multiline text in task details or click the input at the bottom. Ctrl+A selects all and Ctrl+C copies the draft. Esc leaves the input. Each task keeps its own draft in the current block until the plugin reloads. When editing an existing comment, Esc cancels the edit and restores the draft.
+
+On the Mac running Rex, run `bash scripts/install-mac-clipboard.command` once. The installer backs up your local Rex configuration, loads `rex-board-clipboard.lua`, binds **⌘V** to the paste action, checks the configuration and reloads it. Other panes and plain text use the Rex paste action. Check shortcut precedence if you have customized ⌘V in the client.
+
+Copy files or folders in Finder and press **⌘V** in task details. Folders upload as ZIP archives and screenshots as PNG images. Each file or archive can be up to 32 MiB. Keep the task open during upload. Attachments are saved immediately. Press Enter to send the comment and **F** to view, download or remove attachments. You can also run `bash scripts/copy-image.sh` to convert an image to a PNG data URL and paste it in task details.
 
 ## Agent CLI
 
@@ -198,6 +205,7 @@ rex.plugin {
 | `plugin/rex-board.lua` | Block registration and lifecycle |
 | `plugin/rex-board/api.lua`, `model.lua`, `input.lua` | HTTP requests, board state and input handling |
 | `plugin/rex-board/view.lua`, `lanes.lua`, `detail.lua`, `activity.lua`, `projects.lua`, `panels.lua`, `screen.lua` | Layout, cards, project picker, dialogs and terminal drawing |
+| `composer.lua`, `clipboard.lua` | Comment editing and clipboard attachments |
 | `menu.lua`, `manage.lua`, `collaboration.lua`, `panes.lua` | Forms, board and task management, sessions, collaboration and split synchronization |
 | `plugin/rex-board/i18n.lua`, `en.lua`, `zh_cn.lua` | Locale selection and translations |
 

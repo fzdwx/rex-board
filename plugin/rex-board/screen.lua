@@ -11,7 +11,7 @@ local palettes = {
     active = "#155ab0", activeTint = "#d9e9ff",
     review = "#915207", reviewTint = "#ffebcb",
     success = "#067659", successTint = "#d6f3e8",
-    shadow = "#e1e5ef", overlay = "#e3e7ef",
+    shadow = "#e1e5ef", overlay = "#9aa5ba",
   },
   dark = {
     canvas = "#101219", paper = "#222631", lane = "#181c25", input = "#161922",
@@ -21,9 +21,25 @@ local palettes = {
     active = "#92beff", activeTint = "#223959",
     review = "#ffca80", reviewTint = "#493623",
     success = "#75e2bc", successTint = "#153f36",
-    shadow = "#10121a", overlay = "#10121a",
+    shadow = "#10121a", overlay = "#080a10",
   },
 }
+
+-- Bake the translucent backdrop into both palettes once. Rex cells have
+-- opaque colors, so applying a single background would erase the card edges.
+local dimmed = {}
+for name, palette in pairs(palettes) do
+  dimmed[name] = {}
+  for key, color in pairs(palette) do
+    local mixed = "#"
+    for i = 2, 6, 2 do
+      local channel = tonumber(color:sub(i, i + 1), 16)
+      local overlay = tonumber(palette.overlay:sub(i, i + 1), 16)
+      mixed = mixed .. string.format("%02x", math.floor(channel * 0.44 + overlay * 0.56))
+    end
+    dimmed[name][key] = mixed
+  end
+end
 
 local styles = {}
 local function style(fg, bg, bold)
@@ -86,6 +102,19 @@ function screen:button(x, y, w, h, text, fg, bg, action, value)
   self:fill(x, y, w, h, bg)
   self:center(x, y + math.floor(h / 2), w, text, fg, bg, true)
   self:hit(x, y, w, h, action, value)
+end
+
+-- Keep the original scene visible, but route all pointer events to the dialog.
+function screen:backdrop()
+  self.colors = dimmed[self.state.theme]
+end
+
+function screen:modal(x, y, w, h)
+  local c = self.colors
+  self:hit(1, 1, self.width, self.height, "esc")
+  self:hit(x, y, w, h, "menu")
+  self:fill(x + 1, y + 1, w, h, c.overlay)
+  self:fill(x, y, w, h, c.paper)
 end
 
 return screen

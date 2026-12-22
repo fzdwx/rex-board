@@ -92,12 +92,29 @@ function panes.terminals(id)
   return choices
 end
 
-function panes.jump(block, id)
-  if not id or id == "" then return "terminalMissing" end
+local function resolve(id)
+  if not id or id == "" then return end
   local result = rex.call("target.resolve", {kinds = {"block"}, scope = {session = id}, queries = {id}})
   local match = result and result.results[1]
   local target = match and match.target
-  if not target or target.block_id ~= id or not target.window_id then return "terminalMissing" end
+  if target and target.block_id == id and target.window_id then return target end
+end
+
+function panes.title(id)
+  local target = resolve(id)
+  if not target then return end
+  local result = withSession(target.session_id, function(args)
+    return rex.call("com.superlogical.terminal.title", {session_id = args.session_id, block_id = id, args = {}})
+  end)
+  if result and result.title then
+    -- A running Codex thread prefixes the title with a rotating braille glyph.
+    return (result.title:gsub("^\226\160[\128-\191] ", ""))
+  end
+end
+
+function panes.jump(block, id)
+  local target = resolve(id)
+  if not target then return "terminalMissing" end
   local current = rex.session.view {}
   if current and target.session_id == current.session_id then
     if not rex.session.focus_block {block_id = id} then return "terminalMissing" end

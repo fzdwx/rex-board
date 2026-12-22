@@ -125,30 +125,13 @@ local function footer(s, x, w, h)
   end
 end
 
-return function(block, frame)
-  local s = screen.new(frame, block)
+local function scene(s, drawer)
   local c = s.colors
-  if s.width < 34 or s.height < 10 then
-    s:fill(1, 1, s.width, s.height, c.canvas)
-    s:center(1, math.max(1, math.floor(s.height / 2)), s.width,
-      s.t.resize, c.body, c.canvas)
-    return
-  end
-  if s.cache.mode == "menu" then return menu.draw(s) end
-  if s.cache.mode == "waiting" then
-    s:fill(1, 1, s.width, s.height, c.paper)
-    s:center(1, math.floor(s.height / 2), s.width, s.t.noSelection, c.muted, c.paper)
-    return
-  end
-  local drawer = s.cache.mode == "detail"
   local full = s.width
   if drawer then
     local panelWidth = math.min(82, math.max(56, math.floor(full * 0.41)))
     if s.state.source or full - panelWidth < 44 then return detail(s, 1, full) end
     s.width = full - panelWidth
-  elseif s.cache.mode ~= "board" and s.cache.mode ~= "search" and s.cache.mode ~= "projects" then
-    panels.draw(s)
-    return
   end
   s:fill(1, 1, s.width, s.height, c.canvas)
   local margin = s.width >= 120 and 3 or 1
@@ -166,4 +149,32 @@ return function(block, frame)
     detail(s, start, full - start + 1)
   end
   if s.cache.mode == "projects" then projects.draw(s, anchor, head + 1) end
+end
+
+return function(block, frame)
+  local s = screen.new(frame, block)
+  local c, cache = s.colors, s.cache
+  if s.width < 34 or s.height < 10 then
+    s:fill(1, 1, s.width, s.height, c.canvas)
+    s:center(1, math.max(1, math.floor(s.height / 2)), s.width,
+      s.t.resize, c.body, c.canvas)
+    return
+  end
+  if s.cache.mode == "waiting" then
+    s:fill(1, 1, s.width, s.height, c.paper)
+    s:center(1, math.floor(s.height / 2), s.width, s.t.noSelection, c.muted, c.paper)
+    return
+  end
+  local mode = cache.mode
+  local drawer = mode == "detail" or mode == "editProject" or (mode == "menu" and cache.previousMode == "detail")
+  if mode == "menu" or mode == "new" or mode == "editProject" or mode == "drafts" then
+    s:backdrop()
+  end
+  scene(s, drawer and cache.selected ~= nil)
+  s.colors = c
+  if mode == "menu" then
+    menu.draw(s)
+  elseif mode == "new" or mode == "editProject" or mode == "drafts" then
+    panels.draw(s)
+  end
 end

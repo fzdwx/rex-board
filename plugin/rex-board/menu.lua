@@ -29,7 +29,7 @@ local function matches(m)
   if m.save or query == "" then return m.rows end
   local rows = {}
   for _, item in ipairs(m.rows) do
-    if item.label:lower():find(query, 1, true) then table.insert(rows, item) end
+    if (item.search or item.label):lower():find(query, 1, true) then table.insert(rows, item) end
   end
   return rows
 end
@@ -65,16 +65,17 @@ end
 function menu.draw(s)
   local m, c, t = s.cache.menu, s.colors, s.t
   local rows = matches(m)
-  local w = math.min(s.width - 2, 86)
-  local step = m.save and 3 or 1
-  local h = math.min(s.height, math.max(10, #rows * step + 7))
+  local sessions = m.rows[1] and m.rows[1].subtitle
+  local w = math.min(s.width - 2, sessions and 76 or 72)
+  local step = m.save and 3 or (sessions and s.height >= 14 and 2 or 1)
+  local roomy = sessions and s.height >= 20
+  local h = math.min(s.height, math.max(10, #rows * step + (roomy and 10 or 7)))
   local x, y = math.floor((s.width - w) / 2) + 1, math.floor((s.height - h) / 2) + 1
-  s:fill(1, 1, s.width, s.height, c.overlay)
-  s:fill(x, y, w, h, c.paper)
-  s:fill(x, y, w, 2, c.tint)
+  s:modal(x, y, w, h)
+  s:fill(x, y, w, roomy and 3 or 2, c.tint)
   s:write(x + 2, y + 1, m.title, c.accent, c.tint, true, w - 12)
   s:button(x + w - 9, y + 1, 8, 1, "Esc ×", c.body, c.tint, "esc")
-  local top = y + 3
+  local top = y + (roomy and 4 or 3)
   if not m.save then
     s:fill(x + 2, top, w - 4, 1, c.input)
     s:write(x + 3, top, "/", c.accent, c.input, true)
@@ -83,9 +84,9 @@ function menu.draw(s)
     else
       s:field(x + 5, top, w - 6, m.query, c.input)
     end
-    top = top + 1
+    top = top + (roomy and 2 or 1)
   end
-  local available = math.max(1, math.floor((y + h - top - 2) / step))
+  local available = math.max(1, math.floor((y + h - top - (roomy and 3 or 2)) / step))
   local first = math.max(1, m.index - available + 1)
   if #rows == 0 then s:write(x + 3, top, t.empty, c.muted, c.paper) end
   for i = first, math.min(#rows, first + available - 1) do
@@ -93,7 +94,19 @@ function menu.draw(s)
     local active = m.index == i
     local bg = active and c.tint or c.paper
     s:fill(x + 2, at, w - 4, 1, bg)
-    s:write(x + 3, at, row.label, active and c.accent or c.ink, bg, active, w - 6)
+    if row.subtitle then
+      if step > 1 then
+        s:fill(x + 2, at + 1, w - 4, 1, bg)
+        s:write(x + 4, at + 1, row.subtitle, c.muted, bg, false, w - 7)
+      end
+      local side = step == 1 and row.provider or row.role
+      local sideW = rex.text.width(side)
+      s:write(x + 4, at, row.label, active and c.accent or c.ink, bg, true, w - 8 - sideW)
+      s:write(x + w - 3 - sideW, at, side, c.active, bg, true)
+      if active then s:fill(x + 2, at, 1, step, c.accent) end
+    else
+      s:write(x + 3, at, row.label, active and c.accent or c.ink, bg, active, w - 6)
+    end
     if m.save then
       s:fill(x + 2, at + 1, w - 4, 1, c.input)
       if active then s:field(x + 3, at + 1, w - 6, row.input, c.input)
@@ -101,7 +114,7 @@ function menu.draw(s)
     end
     s:hit(x + 2, at, w - 4, step, "menuRow", i)
   end
-  local bottom = y + h - 1
+  local bottom = y + h - (roomy and 2 or 1)
   if m.error then
     s:write(x + 2, bottom - 1, i18n.error(t, m.error), c.danger, c.paper, true, w - 4)
   end

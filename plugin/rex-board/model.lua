@@ -57,6 +57,24 @@ function model.sessionName(cache, session)
   return provider .. " · " .. name
 end
 
+-- Fetch terminal metadata only on demand. Card layout and tab refreshes stay local.
+function model.sessionTitle(cache, session, refresh)
+  local title = model.line(session.title)
+  if title ~= "" then return title end
+  local id = session.block_id
+  if id then
+    cache.terminalTitles = cache.terminalTitles or {}
+    local entry = cache.terminalTitles[id]
+    local now = rex.time.monotonic()
+    if refresh and (not entry or now - entry.at > 20) then
+      entry = {at = now, title = model.line(panes.title(id))}
+      cache.terminalTitles[id] = entry
+    end
+    if entry and entry.title ~= "" then return entry.title end
+  end
+  return cache.sessionTitles[session.id]
+end
+
 function model.source(cache, run)
   local runtime = cache.runtimes[run.runtime_id]
   local session = cache.sessions[run.session_id]
@@ -130,6 +148,7 @@ function model.load(cache, board)
   cache.boards = board.boards or {}
   cache.byID = {}
   cache.sessionList = board.sessions
+  cache.sessionTitles = {}
   cache.allDrafts = board.drafts or {}
   cache.runtimes = index(board.runtimes)
   cache.sessions = index(board.sessions)
@@ -147,6 +166,9 @@ function model.load(cache, board)
     local linked = {}
     for _, link in ipairs(task.links or {}) do
       linked[link.session_id] = true
+      if not task.archived and not cache.sessionTitles[link.session_id] then
+        cache.sessionTitles[link.session_id] = model.line(task.title)
+      end
       local session = cache.sessions[link.session_id]
       if session then table.insert(terms, session.provider_session_id .. " " .. session.id) end
     end
@@ -188,6 +210,9 @@ function model.load(cache, board)
     })
     cache.byID[task.id] = cache.cards[#cache.cards]
   end
+  for _, draft in ipairs(cache.allDrafts) do
+    if not cache.sessionTitles[draft.session_id] then cache.sessionTitles[draft.session_id] = model.line(draft.title) end
+  end
   for _, edge in ipairs(board.relations or {}) do
     local source, target = cache.byID[edge.source], cache.byID[edge.target]
     if source and target and inverse[edge.kind] then
@@ -207,6 +232,8 @@ function model.select(block, lane, row)
   cache.row = math.max(1, math.min(row, #cards))
   cache.selected = cards[cache.row]
   state.selected = cache.selected and cache.selected.task.id
+  if cache.composing ~= state.selected then cache.composing = nil end
+  if cache.transfer and cache.transfer.task ~= state.selected then cache.transfer = nil end
   panes.publish(block)
 end
 

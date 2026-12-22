@@ -1,3 +1,5 @@
+local clipboard = require("rex-board.clipboard")
+local composer = require("rex-board.composer")
 local api = require("rex-board.api")
 local i18n = require("rex-board.i18n")
 local model = require("rex-board.model")
@@ -268,6 +270,7 @@ end
 
 local function key(block, event)
   local mode = block.cache.mode
+  if mode == "detail" and block.cache.composing then return composer.key(block, event) end
   if block.state.source and (mode == "detail" or mode == "waiting") and (event.key == "esc" or event.key == "enter") then
     rex.session.focus_block {block_id = block.state.source}
     return
@@ -276,7 +279,8 @@ local function key(block, event)
   if mode == "waiting" then return end
   if mode == "board" or mode == "detail" then
     if event.key == "h" or event.key == "shift+/" or event.text == "?" then return manage.open(block, "?") end
-    if event.key:match("^[?emvbsgcfxuzjkiw+]$") then return manage.open(block, event.key) end
+    if event.key == "+" and block.cache.selected then return composer.focus(block) end
+    if event.key:match("^[?emvbsgcfxuzjkiwo]$") then return manage.open(block, event.key) end
   end
   if mode == "new" then newTaskKey(block, event)
   elseif mode == "projects" then projectKey(block, event)
@@ -290,6 +294,10 @@ end
 local function paste(block, event)
   local cache = block.cache
   if cache.mode == "menu" then return menu.input(block, {}, event.text) end
+  if cache.mode == "detail" then
+    if not clipboard.image(block, event.text) then composer.insert(block, event.text) end
+    return
+  end
   if cache.mode == "projects" then
     projects.search(cache, nil, event.text)
   elseif cache.mode == "search" or cache.mode == "editProject" or (cache.mode == "new" and not cache.saving) then
@@ -300,6 +308,12 @@ end
 local function click(block, hit)
   local cache = block.cache
   local action, value = hit.action, hit.value
+  if action == "compose" then return composer.focus(block) end
+  if action == "sendComment" then return composer.send(block) end
+  if cache.composing then
+    cache.comments[cache.composing].selected = nil
+    cache.composing = nil
+  end
   if cache.mode == "search" and action ~= "enter" and action ~= "esc" then
     if action == "/" then return end
     closeSearch(block, false)

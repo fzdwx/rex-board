@@ -84,7 +84,7 @@ rex block new com.fzdwx.rex-board.board '{"api_url":"http://127.0.0.1:4318","loc
 
 新建 Block 时优先使用 `locale` 参数。省略时依次读取 Rex Server 进程环境里的 `REX_BOARD_LOCALE`、`LC_ALL`、`LC_MESSAGES`、`LANG`，取第一个非空值。`zh_CN.UTF-8` 等中文区域设置使用简体中文，其他情况默认英文。旧版中文看板升级后沿用中文。
 
-0.12.1 默认显示「待办」「进行中」「待验收」「已完成」。按 **B** 可以切换看板或调整列。窄屏只显示当前列的卡片。手动移动和 Agent 进度更新都会改变任务所在列。只有执行记录的旧任务在首次移动或更新前按最近一次 Run 归列。
+0.12.2 默认显示「待办」「进行中」「待验收」「已完成」。按 **B** 可以切换看板或调整列。窄屏只显示当前列的卡片。手动移动和 Agent 进度更新都会改变任务所在列。只有执行记录的旧任务在首次移动或更新前按最近一次 Run 归列。
 
 切回看板标签时，先显示缓存的卡片。距上次刷新满 1 秒时，看板会再检查一次更新。看板也会每 5 秒检查更新，断开连接时保留上一次成功同步的数据。
 
@@ -107,7 +107,8 @@ rex block new com.fzdwx.rex-board.board '{"api_url":"http://127.0.0.1:4318","loc
 | 新建子任务，继承当前看板和项目 | K，Tab 可填写描述和前置任务编号 |
 | 把已有卡片设为子任务、选择前置任务 | I、W |
 | 添加、查看或移除父子、阻塞与普通关联 | G |
-| 添加、编辑或删除评论 | C |
+| 写评论 | C 或点击详情底部输入框。Enter 发送，Shift+Enter 或 Ctrl+J 换行 |
+| 编辑或删除已有评论 | O 或点击时间线的「管理评论」 |
 | 上传、下载、删除附件 | F |
 | 退回待验收的任务并填写修改意见 | Z，Agent 可再次提交验收 |
 | 筛选项目 | P，输入名称搜索，↑ / ↓ 选择，Enter 应用，Esc 取消 |
@@ -136,11 +137,17 @@ rex capture -b BLOCK_ID --trim
 
 升级前备份 SQLite 与同目录的 `<数据库路径>.attachments/`。用原来的 `-db` 路径启动新版服务，更新 CLI、Skill 和所有 Lua 文件后热加载。启动时会自动把旧任务放入默认看板，分配可搜索的编号（如 `RB-001`），保留原 ID 和历史。多个设备同时编辑时，遇到冲突请退出编辑，按 **R** 刷新后重新打开。
 
-在 **S** 菜单输入 Codex、Agy、Runtime 名称或会话 ID 搜索。可以给当前任务关联来源、执行、验收或相关会话。选中会话即可查看关联任务。CLI 从 `REX_BLOCK` 登记终端，也可以用 `rex-board --block block:UUID context` 显式指定。旧会话可在菜单里选「指定 Rex 终端」。可选择当前 Rex 会话的终端，也可先选其他 Rex 会话再选终端。跨会话跳转需要当前客户端支持 `session.select`。同一个终端最后一次登记的会话拥有跳转目标。解除任务关联后，历史记录仍可查看。
+会话列表优先显示登记标题或关联的 Rex 终端标题，缺少标题时使用关联任务、草稿或工作目录。按 **S** 可搜索标题、Codex、Agy、Runtime 名称或完整会话 ID。可以给当前任务关联来源、执行、验收或相关会话。选中会话即可查看关联任务。CLI 从 `REX_BLOCK` 登记终端，也可以用 `rex-board --block block:UUID context` 显式指定。旧会话可在菜单里选「指定 Rex 终端」。可选择当前 Rex 会话的终端，也可先选其他 Rex 会话再选终端。跨会话跳转需要当前客户端支持 `session.select`。同一个终端最后一次登记的会话拥有跳转目标。解除任务关联后，历史记录仍可查看。
 
 **F** 使用 Rex Server 主机上的绝对路径，单文件上限为 32 MiB。Linux 上的文件操作使用 curl 和 GNU coreutils，下载时请填写新的文件路径。附件内容保存在服务端附件目录中，SQLite 保存文件名、大小和 SHA-256。
 
-在 Mac 上复制图片，在本机仓库运行 `bash scripts/copy-image.sh`，脚本会把剪贴板图片替换为 PNG 数据 URL。在 Rex 中按 **F → 上传文件**，粘贴后核对大小并按 Enter 确认。此桥接使用 Rex 的文本粘贴事件。大图可通过 CLI 直接上传。
+### 评论与 Mac 粘贴
+
+在任务详情直接粘贴多行文本，或点击底部输入框输入。Ctrl+A 全选，Ctrl+C 复制整段草稿。Esc 退出输入，切换任务会在当前 Block 内保留各自的草稿，重载插件会清空草稿。编辑已有评论时，Esc 取消编辑并恢复原草稿。
+
+在运行 Rex 的 Mac 上执行一次 `bash scripts/install-mac-clipboard.command`。安装脚本备份本机 Rex 配置，加载 `rex-board-clipboard.lua`，把 **⌘V** 绑定到粘贴操作并检查、重载配置。其他窗格和普通文本会转给 Rex 的粘贴操作。若在 Rex 客户端自行绑定过 ⌘V，请检查快捷键优先级。
+
+在 Finder 复制文件或文件夹，回到任务详情按 **⌘V**。文件夹自动打包成 ZIP，截图以 PNG 上传。每个文件或压缩包上限为 32 MiB，上传后立即成为任务附件，评论另按 Enter 发送。上传时请保持当前任务打开。可用 **F** 查看、下载或删除附件。也可运行 `bash scripts/copy-image.sh` 把图片转成 PNG 数据 URL，再粘贴到详情中。
 
 ## Agent 命令行
 
@@ -198,6 +205,7 @@ rex.plugin {
 | `plugin/rex-board.lua` | Block 注册与生命周期 |
 | `plugin/rex-board/api.lua`、`model.lua`、`input.lua` | HTTP 请求、看板状态与输入处理 |
 | `plugin/rex-board/view.lua`、`lanes.lua`、`projects.lua`、`panels.lua`、`screen.lua` | 布局、卡片、项目选择器、弹窗与终端绘制 |
+| `composer.lua`、`clipboard.lua` | 评论输入与剪贴板附件上传 |
 | `menu.lua`、`manage.lua`、`collaboration.lua`、`panes.lua` | 表单、任务与看板管理、会话与协作、分屏同步 |
 | `plugin/rex-board/i18n.lua`、`en.lua`、`zh_cn.lua` | 语言选择与中英文文案 |
 

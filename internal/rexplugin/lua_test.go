@@ -367,8 +367,28 @@ func TestLuaBoard(t *testing.T) {
 	keys("x")
 	screen("No task selected")
 	target = main
-	keys("left", "home", "c", "enter")
-	submit("Check this comment")
+	keys("left", "home", "c")
+	screen("Enter to send")
+	screen("J Link session")
+	pasteText := func(value string) {
+		t.Helper()
+		payload := fmt.Sprintf(`{"block_id":%q,"event":{"type":"paste","payload":{"text":%q}}}`, target[3], value)
+		rex("api", "call", "-s", target[1], "block.event", payload)
+	}
+	pasteText("Check this comment\n第二行")
+	keys("backspace", "shift+enter")
+	submit("尾行")
+	screen("Check this comment")
+	screen("尾行")
+	screen("Write a comment")
+	keys("c", "a", "b", "c", "esc", "o", "enter", "enter")
+	screen("Enter  Save")
+	keys("ctrl+a")
+	pasteText("Check this comment\nRevised")
+	keys("enter")
+	screen("Revised")
+	screen("abc")
+	keys("esc")
 	keys("s", "enter", "down", "enter", "down", "enter")
 	keys("g", "down", "down", "enter", "enter")
 	keys("enter")
@@ -415,7 +435,7 @@ func TestLuaBoard(t *testing.T) {
 		Window string   `json:"window_id"`
 		Blocks []string `json:"block_ids"`
 	}
-	output := rex("window", "new", "-s", target[1], "--json", "--shell=none", "--", "sleep", "60")
+	output := rex("window", "new", "-s", target[1], "--json", "--shell=none", "--", "sh", "-c", `printf '\033]0;Linked title\007' && sleep 60`)
 	if err := json.Unmarshal([]byte(output), &terminal); err != nil || len(terminal.Blocks) != 1 {
 		t.Fatalf("terminal: %v, %s", err, output)
 	}
@@ -425,7 +445,10 @@ func TestLuaBoard(t *testing.T) {
 	screen(terminal.Blocks[0])
 	keys("enter")
 	screen("2 / 7 done")
-	keys("r", "s", "enter")
+	keys("r", "s")
+	screen("Linked title")
+	screen("2 / 7 done")
+	keys("enter")
 	screen("Go to Rex block")
 	keys("enter")
 	waitFor(`"active_window_id": "`+terminal.Window+`"`, "session", "inspect", target[1], "--json")
@@ -455,6 +478,31 @@ func TestLuaBoard(t *testing.T) {
 	}
 	keys("r", "enter")
 	screen("J Open session")
+	screen("Linked title")
+	pasteText("draft to keep")
+	screen("draft to keep")
+	upload := func(id, file string, size int) string {
+		t.Helper()
+		args := fmt.Sprintf(`{"task":%q,"name":%q,"token":"transfer","offset":0,"size":%d,"data":"YQ=="}`, id, file, size)
+		return rex("block", "call", "-s", target[1], "-b", target[3], "clipboard_upload", args)
+	}
+	if !strings.Contains(upload("wrong", "wrong.zip", 1), "target") {
+		t.Fatal("upload accepted after changing task")
+	}
+	if !strings.Contains(upload(current.ID, "oversize.zip", 33554433), "fileError") {
+		t.Fatal("upload accepted an oversized file")
+	}
+	if !strings.Contains(upload(current.ID, "资料 1.zip", 1), `"ok":true`) {
+		t.Fatal("attachment rejected")
+	}
+	screen("Uploaded  资料 1.zip")
+	screen("draft to keep")
+	pasteText("data:image/png;base64," + png)
+	screen("Uploaded  clipboard.png")
+	keys("esc", "s")
+	screen("Type to filter")
+	click(1, 1)
+	screen("draft to keep")
 	click(114, 4)
 	waitFor(`"active_window_id": "`+terminal.Window+`"`, "session", "inspect", target[1], "--json")
 	rex("focus", "-s", target[1], "1")

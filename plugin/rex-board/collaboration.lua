@@ -1,3 +1,4 @@
+local composer = require("rex-board.composer")
 local api = require("rex-board.api")
 local model = require("rex-board.model")
 local menu = require("rex-board.menu")
@@ -35,13 +36,30 @@ local function bind(block, t, session, finish, sid)
   menu.open(block, session.block_id and t.rebind or t.bindBlock, rows)
 end
 
+local function sessionRow(cache, t, session, role)
+  local runtime = cache.runtimes[session.runtime_id]
+  local provider = model.providerName(runtime) or "Agent"
+  local title = model.sessionTitle(cache, session, true)
+  local workspace = (session.workspace or ""):match("([^/]+)/?$")
+  if not title or title == "" then
+    title = provider .. " · " .. (workspace or t.untitled) .. " · " .. model.date(session.started_at, "%m/%d %H:%M")
+  end
+  local id = session.provider_session_id
+  local short = #id > 16 and id:sub(1, 8) .. "…" .. id:sub(-4) or id
+  local subtitle = model.sessionName(cache, session) .. "  ·  " .. short .. "  ·  " .. model.date(session.last_seen_at, "%m/%d %H:%M")
+  local badge = role and t[role] or ""
+  return {
+    label = title, role = badge, subtitle = subtitle, provider = provider, linked = role ~= nil,
+    search = table.concat({title, badge, provider, subtitle, id, session.workspace or ""}, " "),
+  }
+end
+
 local function sessions(block, t, task, change, navigate, finish)
   local cache, rows = block.cache, {}
   for _, session in ipairs(cache.sessionList) do
-    local name = model.sessionName(cache, session)
     local role = roleOf(task, session.id)
-    local label = (role and t[role] .. " · " or "") .. name .. "  " .. session.provider_session_id
-    table.insert(rows, {label = label, linked = role ~= nil, run = function()
+    local row = sessionRow(cache, t, session, role)
+    row.run = function()
       local options = {}
       if session.block_id then
         table.insert(options, {label = t.jump, run = function()
@@ -80,8 +98,9 @@ local function sessions(block, t, task, change, navigate, finish)
           end})
         end
       end
-      menu.open(block, name .. " · " .. model.date(session.last_seen_at), options)
-    end})
+      menu.open(block, row.label, options)
+    end
+    table.insert(rows, row)
   end
   table.sort(rows, function(a, b)
     if a.linked ~= b.linked then return a.linked end
@@ -102,8 +121,9 @@ local function openSession(block, t, task, change, navigate, finish, id)
     local session = cache.sessions[link.session_id]
     if session then
       if id == session.id then return open(session) end
-      local label = t[link.role] .. " · " .. model.sessionName(cache, session) .. "  " .. session.provider_session_id
-      table.insert(rows, {label = label, run = function() return open(session) end})
+      local row = sessionRow(cache, t, session, link.role)
+      row.run = function() return open(session) end
+      table.insert(rows, row)
     end
   end
   if #rows == 0 then return sessions(block, t, task, change, navigate, finish) end
@@ -168,22 +188,18 @@ local function relations(block, t, task, change, navigate)
   menu.open(block, t.relations, rows)
 end
 
-local function comments(block, t, task, change, direct)
-  local function compose(action, item)
-    return function()
-      menu.form(block, t[action], {{key = "value", label = t.comment, value = item and item.text}}, function(fields)
-        return change({action = action, id = item and item.id, value = fields.value})
-      end)
-    end
-  end
-  if direct then return compose("comment")() end
-  local rows = {{label = "＋ " .. t.newComment, run = compose("comment")}}
+local function comments(block, t, task, change)
+  local rows = {}
   for _, item in ipairs(task.activity or {}) do
     if item.kind == "comment" then
       local label = model.date(item.created_at) .. "  " .. model.line(item.text)
       table.insert(rows, {label = label, run = function()
         menu.open(block, label, {
-          {label = t.edit_comment, run = compose("edit_comment", item)},
+          {label = t.edit_comment, run = function() composer.edit(block, item) end},
+          {label = t.copyComment, run = function()
+            block:copy(item.text)
+            menu.close(block)
+          end},
           {label = t.delete_comment, run = function()
             menu.open(block, t.delete_comment, {{label = t.confirmAction, run = function()
               return change({action = "delete_comment", id = item.id})
@@ -193,7 +209,7 @@ local function comments(block, t, task, change, direct)
       end})
     end
   end
-  menu.open(block, t.comment, rows)
+  menu.open(block, t.manageComments, rows)
 end
 
 local function files(block, t, task, finish)
@@ -251,9 +267,9 @@ function collaboration.actions(block, t, task, add, change, finish, navigate)
   add("k", "newChild", function() subtask(block, t, task, change) end)
   add("i", "existing", function() choose(block, t, task, change, "parent") end)
   add("w", "addPrerequisite", function() choose(block, t, task, change, "blocked_by") end)
-  add("+", "newComment", function() comments(block, t, task, change, true) end)
+  add("c", "newComment", function() composer.focus(block) end)
   add("g", "relations", function() relations(block, t, task, change, navigate) end)
-  add("c", "comment", function() comments(block, t, task, change) end)
+  add("o", "manageComments", function() comments(block, t, task, change) end)
   add("f", "files", function() files(block, t, task, finish) end)
   if task.column_id == "review" then
     add("z", "feedback", function()

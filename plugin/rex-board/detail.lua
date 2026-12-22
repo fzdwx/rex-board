@@ -1,3 +1,4 @@
+local composer = require("rex-board.composer")
 local i18n = require("rex-board.i18n")
 local model = require("rex-board.model")
 local projects = require("rex-board.projects")
@@ -87,8 +88,9 @@ local function content(s, card, w)
     if session then
       local name = model.sessionName(s.cache, session)
       local ref = rex.text.truncate(session.provider_session_id, 13, "…")
-      local label = t[entry.role] .. " · " .. rex.text.truncate(name, math.max(7, w - 36), "…") .. "  " .. ref
-      link(label, session.block_id and t.open .. " ↗" or t.bindShort, "j", session.id)
+      local title = model.sessionTitle(s.cache, session) or name
+      link(title, session.block_id and t.open .. " ↗" or t.bindShort, "j", session.id)
+      part(row(), 1, w - 2, t[entry.role] .. " · " .. name .. "  " .. ref, c.muted, nil, "j", session.id)
     end
   end
   if #links == 0 and not card.latestSession then text(t.noAgent, c.muted) end
@@ -131,7 +133,12 @@ local function content(s, card, w)
     link(file.name, file.size .. " B", "f")
   end
 
-  section(t.timeline, "C " .. t.comment, "c")
+  local hasComments = false
+  for _, item in ipairs(task.activity or {}) do
+    if item.kind == "comment" then hasComments = true break end
+  end
+  local timeline = #rows
+  section(t.timeline, hasComments and ("O " .. t.manageComments), "o")
   for _, event in ipairs(activity(s.cache, card, t)) do
     local entry = row()
     part(entry, 0, 3, "●", c.active)
@@ -155,7 +162,7 @@ local function content(s, card, w)
       end
     end
   end
-  return rows
+  return rows, timeline
 end
 
 return function(s, start, size)
@@ -183,7 +190,7 @@ return function(s, start, size)
       end
     end
   end
-  local top, bottom = tall and 7 or 3, s.height - (tall and 4 or 2)
+  local top = tall and 7 or 3
   local jump = t.link
   if card.latestSession then
     jump = #(card.task.links or {}) == 1 and not card.latestSession.block_id and t.bindShort or t.openSession
@@ -193,11 +200,12 @@ return function(s, start, size)
     {"M " .. t.moveShort, "m"}, {"H " .. t.actions, "h"}, {"V " .. t.splitShort, "v"},
   })
   local footer = tall and s.height - 2 or s.height - 1
+  local bottom = composer.draw(s, x, footer - (tall and 2 or 1), w) - 1
   if tall then s:fill(start + 1, footer - 1, size - 1, 4, c.canvas) end
   if card.column == "review" then
     toolbar(footer, {{t.accept, "a", c.success, c.successTint}, {"Z " .. t.feedback, "z", c.danger, c.dangerTint}})
   else
-    toolbar(footer, {{"＋ " .. t.newComment, "+", c.accent, c.tint}, {"F " .. t.files, "f"}, {t.projectAction, "p"}})
+    toolbar(footer, {{"F " .. t.files, "f"}, {t.projectAction, "p"}})
   end
   local copy = cache.copied and t.copied or t.copyID
   local copyX = x + w - width(copy) - 2
@@ -210,8 +218,18 @@ return function(s, start, size)
   if err then
     s:write(x, bottom, i18n.error(t, err), c.danger, c.paper, true, w)
     bottom = bottom - 1
+  elseif cache.transfer and cache.transfer.task == card.task.id then
+    local progress = math.floor(75 * cache.transfer.offset / cache.transfer.size)
+    s:write(x, bottom, t.uploading .. " " .. progress .. "%  " .. cache.transfer.name, c.active, c.paper, true, w)
+    bottom = bottom - 1
+  elseif cache.uploaded and cache.uploaded.task == card.task.id then
+    s:write(x, bottom, "✓ " .. t.uploaded .. "  " .. cache.uploaded.name, c.success, c.paper, true, w)
+    bottom = bottom - 1
   end
-  local rows = content(s, card, w)
+  local rows, timeline = content(s, card, w)
+  if cache.showActivity == card.task.id then
+    cache.scroll, cache.showActivity = timeline, nil
+  end
   local visible = bottom - top + 1
   cache.detailPage = visible
   cache.detailMax = math.max(0, #rows - visible)

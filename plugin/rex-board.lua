@@ -1,3 +1,4 @@
+local clipboard = require("rex-board.clipboard")
 local api = require("rex-board.api")
 local i18n = require("rex-board.i18n")
 local model = require("rex-board.model")
@@ -33,6 +34,7 @@ local function create(block)
   state.lane = state.lane or 1
   cache.mode = "board"
   cache.query = ""
+  cache.comments = {}
   cache.cards = {}
   cache.lanes = { {}, {}, {}, {} }
   cache.count, cache.row, cache.pageSize = 0, 1, 1
@@ -43,7 +45,19 @@ local function create(block)
   model.filter(block, false)
   state.selected = selected
   block:every(5, model.autoRefresh)
-  block:every(state.source and 0.2 or 1, function(b) panes.follow(b, model) end)
+  block:every(state.source and 0.2 or 1, function(b)
+    panes.follow(b, model)
+    local current = b.cache
+    if current.transfer and rex.time.monotonic() - current.transfer.updated > 60 then
+      current.transfer, current.formError = nil, "fileError"
+    end
+    if current.mode == "detail" and current.selected then
+      for _, link in ipairs(current.selected.task.links or {}) do
+        local session = current.sessions[link.session_id]
+        if session then model.sessionTitle(current, session, true) end
+      end
+    end
+  end)
   block:after(0.01, model.autoRefresh)
 end
 
@@ -75,10 +89,12 @@ local function register(flavor, title)
     key = input.key,
     on = { paste = input.paste, mouse = input.mouse, focus = focus },
     methods = {
-      ping = function() return { ok = true, version = "rex-board-lua/0.12.1" } end,
+      ping = function() return { ok = true, version = "rex-board-lua/0.12.2" } end,
+      clipboard_upload = clipboard.method,
       status = function(block)
         local session = rex.session.view {}
         return {
+          comment_task_id = clipboard.target(block),
           block_id = block.id, session_id = session and session.session_id,
           api_url = api.url(block), locale = block.state.locale, project = block.state.project,
           flavor = flavor, dir = "", board_id = block.state.board_id, task_id = block.state.selected,
