@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="{{if .Chinese}}zh-CN{{else}}en{{end}}">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rex Board · RB-{{printf "%03d" .Task.Number}}</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0; background:#f2f4f8; color:#18233a; font:15px/1.55 Inter,system-ui,sans-serif}
+main {max-width:590px; margin:10vh auto; padding:26px}
+header {display:flex; justify-content:space-between; align-items:center; margin-bottom:16px}
+strong {color:#4944d5}
+h1 {font-size:23px; margin:0 0 24px; overflow-wrap:anywhere}
+section {padding:30px; background:white; border:1px solid #dfe3ef; border-radius:18px; box-shadow:0 8px 30px #23356308}
+aside {text-align:center; padding:34px 8px; border:1.5px dashed #a7b2e2; background:#f7f8ff; border-radius:12px}
+aside.over {background:#e7eaff; border-color:#5046dc}
+p {margin:4px 0 20px}
+small,footer {color:#5d6980; font-size:13px}
+footer {margin-top:18px}
+button {border:0; color:white; background:#5147dd; font:inherit; font-weight:600; padding:9px 16px; border-radius:8px; cursor:pointer}
+button+button {background:#e6e8ff; color:#3731a8; margin-left:7px}
+button:hover {filter:brightness(.94)}
+article {display:flex; justify-content:space-between; align-items:center; gap:14px; border-bottom:1px solid #e6eaf3; padding:14px 0; overflow-wrap:anywhere}
+article span {font-size:13px; flex-shrink:0; color:#2855be}
+article .ok {color:#08795b}
+article .error {color:#bb3030}
+@media(max-width:480px){main {margin:2vh auto; padding:12px}section {padding:16px}}
+</style>
+<main>
+<header><strong>Rex Board</strong><small>RB-{{printf "%03d" .Task.Number}}</small></header>
+<section>
+<h1>{{.Task.Title}}</h1>
+<aside>
+<b>{{if .Chinese}}拖入文件或文件夹{{else}}Drop files or folders here{{end}}</b>
+<p>{{if .Chinese}}也可以直接粘贴文件或截图{{else}}Or paste files and screenshots{{end}}</p>
+<button id="choose">{{if .Chinese}}选择文件{{else}}Choose files{{end}}</button>
+<button id="directory">{{if .Chinese}}选择文件夹{{else}}Choose folder{{end}}</button>
+<input hidden type="file" id="files" multiple>
+<input hidden type="file" id="folder" webkitdirectory multiple>
+</aside>
+<div aria-live="polite"></div>
+<footer>{{if .Chinese}}每个文件或文件夹上限 32 MiB，文件夹自动打包为 ZIP。上传后请回到 Rex 发送评论。此页 10 分钟内有效。{{else}}Up to 32 MiB per file or folder. Folders upload as ZIP archives. Return to Rex to post your comment. This page expires in 10 minutes.{{end}}</footer>
+</section>
+</main>
+<script>
+const zh = document.documentElement.lang === 'zh-CN'
+const drop = document.querySelector('aside')
+const list = document.querySelector('div')
+const limit = 32 * 1024 * 1024
+const failed = zh ? '上传失败，请重试' : 'Upload failed. Retry.'
+function row(name) {
+  const line = document.createElement('article')
+  const status = document.createElement('span')
+  line.append(document.createTextNode(name), status)
+  list.append(line)
+  return status
+}
+function fail(status, message) {
+  status.className = 'error'
+  status.textContent = message
+}
+function send(name, files, folder = false) {
+  const status = row(name)
+  if (!files.length) return fail(status, zh ? '请选择非空文件夹' : 'Choose a nonempty folder')
+  if (files.reduce((sum, item) => sum + item.file.size, 0) > limit)
+    return fail(status, zh ? '超过 32 MiB' : 'Over 32 MiB')
+  let body = files[0].file
+  const params = new URLSearchParams({name})
+  if (folder) {
+    params.set('folder', '1')
+    body = new FormData()
+    for (const item of files) body.append(item.path, item.file)
+  }
+  const request = new XMLHttpRequest()
+  request.open('POST', location.pathname + '?' + params)
+  request.setRequestHeader('X-Rex-Upload', '1')
+  status.textContent = '0%'
+  request.upload.onprogress = event => {
+    if (event.lengthComputable) status.textContent = Math.floor(event.loaded / event.total * 100) + '%'
+  }
+  request.onerror = () => fail(status, failed)
+  request.onload = () => {
+    if (request.status !== 200) return fail(status, failed)
+    status.className = 'ok'
+    status.textContent = zh ? '✓ 已上传' : '✓ Uploaded'
+  }
+  request.send(body)
+}
+function individual(files) {
+  for (const file of files) send(file.name || 'clipboard.png', [{file}])
+}
+for (const [button, id] of [['choose','files'], ['directory','folder']]) {
+  const input = document.getElementById(id)
+  document.getElementById(button).onclick = () => input.click()
+  input.onchange = () => {
+    const files = Array.from(input.files)
+    input.value = ''
+    if (id === 'files') return individual(files)
+    if (files.length) send(files[0].webkitRelativePath.split('/')[0] + '.zip',
+      files.map(file => ({file, path:file.webkitRelativePath})), true)
+  }
+}
+async function collect(entry, files) {
+  if (entry.isFile) {
+    const file = await new Promise((ok, error) => entry.file(ok, error))
+    files.push({file, path:entry.fullPath.replace(/^\//, '')})
+    return
+  }
+  const reader = entry.createReader()
+  while (true) {
+    const batch = await new Promise((ok, error) => reader.readEntries(ok, error))
+    if (!batch.length) return
+    for (const child of batch) await collect(child, files)
+  }
+}
+async function receive(event) {
+  event.preventDefault()
+  drop.classList.remove('over')
+  const data = event.clipboardData || event.dataTransfer
+  const items = Array.from(data.items).filter(item => item.kind === 'file')
+    .map(item => ({entry:item.webkitGetAsEntry?.(), file:item.getAsFile()}))
+  if (!items.length) {
+    if (data.files.length) return individual(data.files)
+    return fail(row(zh ? '剪贴板' : 'Clipboard'), zh ? '请选择文件' : 'Choose files')
+  }
+  for (const {entry, file} of items) {
+    if (!entry?.isDirectory) {
+      if (file) individual([file])
+      continue
+    }
+    try {
+      const files = []
+      await collect(entry, files)
+      send(entry.name + '.zip', files, true)
+    } catch { fail(row(entry.name), failed) }
+  }
+}
+document.ondragover = event => { event.preventDefault(); drop.classList.add('over') }
+document.ondragleave = () => drop.classList.remove('over')
+document.ondrop = document.onpaste = receive
+</script>
+</html>

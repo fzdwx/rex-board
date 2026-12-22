@@ -41,7 +41,7 @@ func TestRunPersistsRuntimeSessionAndEvents(t *testing.T) {
 		t.Fatalf("unexpected session %#v", session)
 	}
 	board := getJSON[map[string]any](t, server.URL+"/api/board")
-	if len(board["tasks"].([]any)) != 1 {
+	if len(board["tasks"].([]any)) != 1 || board["tasks"].([]any)[0].(map[string]any)["column_id"] != "in_review" {
 		t.Fatalf("unexpected board %#v", board)
 	}
 }

@@ -23,7 +23,9 @@ local function create(block, flavor)
   local state, cache = block.state, block.cache
   state.locale = i18n.initialLocale(block)
   if state.version == 1 and state.lane == 3 then state.lane = 4 end
-  state.version = 2
+  if state.show_done == nil then state.show_done = state.version ~= nil or state.source ~= nil end
+  if state.version == 2 and state.lane == 4 then state.lane = 5 end
+  state.version = 3
   state.options = state.options or {}
   state.options.api_url = api.url(block)
   state.board_id = state.board_id or block.options.board_id or "default"
@@ -99,7 +101,7 @@ local function register(flavor, title)
     key = input.key,
     on = { paste = input.paste, mouse = input.mouse, focus = focus },
     methods = {
-      ping = function() return { ok = true, version = "rex-board-lua/0.12.3" } end,
+      ping = function() return { ok = true, version = "rex-board-lua/0.13.1" } end,
       clipboard_upload = clipboard.method,
       status = function(block)
         local session = rex.session.view {}

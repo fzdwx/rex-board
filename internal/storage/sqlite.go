@@ -86,6 +86,9 @@ func (store *Store) Migrate(ctx context.Context) error {
 			}
 		}
 	}
+	if err = migrateWorkflow(ctx, tx); err != nil {
+		return err
+	}
 	if _, err = tx.ExecContext(ctx, boardSchema); err != nil {
 		return fmt.Errorf("migrate board: %w", err)
 	}
@@ -97,6 +100,12 @@ func (store *Store) Migrate(ctx context.Context) error {
 		if _, err = tx.ExecContext(ctx, "ALTER TABLE task_fields DROP COLUMN assignee"); err != nil {
 			return fmt.Errorf("remove task assignee: %w", err)
 		}
+	}
+	if err = migratePlacements(ctx, tx); err != nil {
+		return err
+	}
+	if err = reconcile(ctx, tx, false); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
@@ -336,6 +345,14 @@ func insertTask(ctx context.Context, db *sql.Tx, task domain.Task) (domain.Task,
 	if err != nil {
 		return domain.Task{}, fmt.Errorf("save task: %w", err)
 	}
+	if task.ColumnID != "" && task.ColumnID != "todo" {
+		if task.ColumnID != "backlog" {
+			return task, ErrInput
+		}
+		if _, err = db.ExecContext(ctx, "UPDATE task_fields SET column_id=? WHERE task_id=?", task.ColumnID, task.ID); err != nil {
+			return task, err
+		}
+	}
 	if task.BoardID != "" && task.BoardID != "default" {
 		if _, err = loadBoard(ctx, db, task.BoardID); err != nil {
 			return task, err
@@ -357,15 +374,57 @@ func (store *Store) CreateRun(ctx context.Context, run domain.TaskRun) (domain.T
 	if run.CreatedAt.IsZero() {
 		run.CreatedAt = time.Now().UTC()
 	}
-	_, err := store.database.ExecContext(ctx, `INSERT INTO task_runs (id, task_id, runtime_id, session_id, status, prompt, result_text, error_text, started_at, finished_at, created_at) VALUES (?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?)`, run.ID, run.TaskID, run.RuntimeID, run.SessionID, run.Status, run.Prompt, run.ResultText, run.ErrorText, nullableTime(run.StartedAt), nullableTime(run.FinishedAt), run.CreatedAt.Format(time.RFC3339Nano))
+	tx, err := store.database.BeginTx(ctx, nil)
+	if err != nil {
+		return run, err
+	}
+	defer tx.Rollback()
+	live := run.Status == domain.RunStatusQueued || run.Status == domain.RunStatusRunning
+	if live {
+		nodes, err := loadGraph(ctx, tx)
+		if err != nil {
+			return run, err
+		}
+		n := nodes[run.TaskID]
+		if n == nil {
+			return run, ErrNotFound
+		}
+		waiting, broken := n.gate()
+		if len(n.children) > 0 || waiting || broken || n.state == "done" || n.state == "cancelled" || n.state == "backlog" {
+			return run, ErrConflict
+		}
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO task_runs (id, task_id, runtime_id, session_id, status, prompt, result_text, error_text, started_at, finished_at, created_at) VALUES (?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?)`, run.ID, run.TaskID, run.RuntimeID, run.SessionID, run.Status, run.Prompt, run.ResultText, run.ErrorText, nullableTime(run.StartedAt), nullableTime(run.FinishedAt), run.CreatedAt.Format(time.RFC3339Nano))
 	if err != nil {
 		return domain.TaskRun{}, fmt.Errorf("save task run: %w", err)
 	}
-	return run, nil
+	if live {
+		if _, err = tx.ExecContext(ctx, "UPDATE task_fields SET active_run=?,archived=0 WHERE task_id=?", run.ID, run.TaskID); err != nil {
+			return run, err
+		}
+		if err = runTransition(ctx, tx, run.ID, "in_progress", "", false); err != nil {
+			return run, err
+		}
+	} else {
+		// Importing a completed execution only establishes the initial placement.
+		_, err = tx.ExecContext(ctx, `UPDATE task_fields SET column_id=CASE ? WHEN 'success' THEN 'done' WHEN 'failed' THEN 'blocked' ELSE 'todo' END
+   WHERE task_id=? AND revision=1 AND column_id<>'backlog' AND ?=(SELECT id FROM task_runs WHERE task_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1)`, run.Status, run.TaskID, run.ID, run.TaskID)
+		if err != nil {
+			return run, err
+		}
+		if err = reconcile(ctx, tx, false); err != nil {
+			return run, err
+		}
+	}
+	return run, tx.Commit()
 }
 
 func (store *Store) StartRun(ctx context.Context, id string, startedAt time.Time) error {
-	_, err := store.database.ExecContext(ctx, `UPDATE task_runs SET status = ?, started_at = ? WHERE id = ?`, domain.RunStatusRunning, startedAt.Format(time.RFC3339Nano), id)
+	var runID string
+	err := store.database.QueryRowContext(ctx, `UPDATE task_runs SET status=?,started_at=? WHERE id=? AND status='queued' RETURNING id`, domain.RunStatusRunning, startedAt.Format(time.RFC3339Nano), id).Scan(&runID)
+	if err == sql.ErrNoRows {
+		return ErrConflict
+	}
 	return err
 }
 
@@ -375,8 +434,32 @@ func (store *Store) AssignRunSession(ctx context.Context, runID, sessionID strin
 }
 
 func (store *Store) FinishRun(ctx context.Context, id string, status domain.RunStatus, resultText, errorText string, finishedAt time.Time) error {
-	_, err := store.database.ExecContext(ctx, `UPDATE task_runs SET status = ?, result_text = ?, error_text = ?, finished_at = ? WHERE id = ?`, status, resultText, errorText, finishedAt.Format(time.RFC3339Nano), id)
-	return err
+	tx, err := store.database.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `UPDATE task_runs SET status = ?, result_text = ?, error_text = ?, finished_at = ? WHERE id = ? AND status IN ('queued','running')`, status, resultText, errorText, finishedAt.Format(time.RFC3339Nano), id)
+	if err != nil {
+		return err
+	}
+	if changed, err := result.RowsAffected(); err != nil || changed == 0 {
+		return err
+	}
+	state, reason := "todo", ""
+	switch status {
+	case domain.RunStatusSuccess:
+		state = "in_review"
+	case domain.RunStatusFailed:
+		state, reason = "blocked", "run_failed"
+	case domain.RunStatusCanceled:
+	default:
+		return ErrInput
+	}
+	if err = runTransition(ctx, tx, id, state, reason, true); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (store *Store) RecordRunEvent(ctx context.Context, event domain.TaskRunEvent) (domain.TaskRunEvent, error) {
@@ -597,11 +680,13 @@ CREATE TABLE IF NOT EXISTS proposals (
     UNIQUE (session_id,request_id)
 );
 
-CREATE TABLE IF NOT EXISTS task_updates (
+` + updateSchema
+
+const updateSchema = `CREATE TABLE IF NOT EXISTS task_updates (
     id INTEGER PRIMARY KEY,
     task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     session_id TEXT REFERENCES runtime_sessions(id),
-    state TEXT NOT NULL CHECK (state IN ('todo','in_progress','review','done')),
+    state TEXT NOT NULL CHECK (state IN ('todo','in_progress','in_review','blocked','done','backlog','cancelled')),
     message TEXT NOT NULL,
     created_at TEXT NOT NULL
 );

@@ -11,7 +11,7 @@ local function taskRow(s, card, row, y, height)
   if selected then s:fill(2, y, 1, height, c.accent) end
   s:hit(2, y, s.width - 2, height, "card", {lane = 1, row = row, id = card.task.id})
   local top = y + (height >= 6 and 1 or 0)
-  local color = ({c.muted, c.active, c.review, c.success})[card.status.lane]
+  local color = ({c.muted, c.active, c.review, c.danger, c.success, c.muted, c.muted})[card.status.lane]
   local status = model.columnName(t, card.columnInfo)
   local statusW = math.min(width(status), math.floor(w * 0.42))
   s:write(x + w - statusW, top, status, color, bg, true, statusW)

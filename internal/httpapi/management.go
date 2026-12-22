@@ -51,8 +51,12 @@ func (s *Server) management(mux *http.ServeMux) {
 			return
 		}
 		t, err := s.Store.ChangeTask(r.Context(), r.PathValue("taskID"), a)
+		if err == nil {
+			s.stopFinishedRuns()
+		}
 		changed(w, t, err)
 	})
+	mux.HandleFunc("POST /api/tasks/{taskID}/upload-window", s.openUploadWindow)
 	mux.HandleFunc("POST /api/tasks/{taskID}/attachments", s.upload)
 	mux.HandleFunc("GET /api/tasks/{taskID}/attachments/{file}", func(w http.ResponseWriter, r *http.Request) {
 		a, path, err := s.Store.Attachment(r.Context(), r.PathValue("taskID"), r.PathValue("file"))
@@ -85,7 +89,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Content-Transfer-Encoding") == "base64" {
 		body = base64.NewDecoder(base64.StdEncoding, body)
 	}
-	file, err := s.Store.Upload(r.Context(), r.PathValue("taskID"), rev, r.URL.Query().Get("name"), body)
+	file, err := s.Store.UploadAs(r.Context(), r.PathValue("taskID"), rev, r.URL.Query().Get("name"), body, r.URL.Query().Get("actor"))
 	var bad base64.CorruptInputError
 	if errors.As(err, &bad) || errors.Is(err, io.ErrUnexpectedEOF) {
 		err = storage.ErrInput

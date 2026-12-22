@@ -1,13 +1,15 @@
 local model = require("rex-board.model")
 local width = rex.text.width
-local shortNames = { "todo", "activeShort", "reviewShort", "done" }
-local emptyLabels = { "emptyTodo", "emptyActive", "emptyReview", "emptyDone" }
-local icons = { "○", "◐", "◇", "✓" }
+local shortNames = { "todo", "activeShort", "reviewShort", "blocked", "done", "backlog", "cancelled" }
+local emptyLabels = { "emptyTodo", "emptyActive", "emptyReview", "emptyBlocked", "emptyDone", "emptyBacklog", "emptyCancelled" }
+local icons = { "○", "◐", "◇", "!", "✓", "◌", "×" }
 
 local function laneColors(c, lane)
   if lane == 2 then return c.active, c.activeTint end
   if lane == 3 then return c.review, c.reviewTint end
-  if lane == 4 then return c.success, c.successTint end
+  if lane == 4 then return c.danger, c.dangerTint end
+  if lane == 5 then return c.success, c.successTint end
+  if lane >= 6 then return c.muted, c.input end
   return c.accent, c.tint
 end
 
@@ -38,14 +40,15 @@ local function laneHeader(s, x, y, w, h, lane, compact)
     return
   end
 
-  name = rex.text.truncate(name, w - 12, "…")
+  name = rex.text.truncate(name, w - 14, "…")
   s:write(x + 2, row, icons[kind], fg, bg, true)
   s:write(x + 5, row, name, active and fg or c.ink, bg, true)
   local countLabel = " " .. count .. " "
   s:write(x + 7 + width(name), row, countLabel, fg, active and c.paper or tint, true)
+  s:button(x + w - 4, row, 3, 1, "+", fg, bg, "newInLane", lane)
   if active and count > cache.pageSize then
     local position = cache.row .. " / " .. count
-    local offset = w - 2 - width(position)
+    local offset = w - 5 - width(position)
     if offset > 7 + width(name) + width(countLabel) then
       s:write(x + offset, row, position, c.muted, bg)
     end
@@ -67,8 +70,8 @@ local function emptyLane(s, x, y, w, h, lane)
     y = top + 4
   end
   s:center(x, y, w, label, c.muted, c.lane)
-  if s.cache.columns[lane].id == "todo" and cache.query == "" and cache.synced and h >= 10 then
-    s:button(x + math.floor((w - 14) / 2), y + 2, 14, 1, "＋ " .. s.t.newTask, c.accent, c.lane, "n")
+  if (kind == 1 or kind == 6) and cache.query == "" and cache.synced and h >= 10 then
+    s:button(x + math.floor((w - 14) / 2), y + 2, 14, 1, "＋ " .. s.t.newTask, c.accent, c.lane, "newInLane", lane)
   end
 end
 
@@ -205,7 +208,10 @@ local function taskCard(s, x, y, w, h, lane, row)
     line = line + badges(s, card, left, line + 1, inner, last - line - 1)
   end
   local body = card.description
-  if card.preview then body = s.t[card.previewKey] .. " · " .. card.preview end
+  if card.preview then
+    body = s.t[card.previewKey] .. " · " .. card.preview
+    if hasEdges and width(body) > inner then body = card.preview end
+  end
   if line + 1 < last and body ~= "" then
     if line + 2 < last and width(body) <= inner then line = line + 1 end
     if h >= 9 and inner >= 23 and width(body) > inner + 5 and line + 2 < last then
@@ -251,7 +257,7 @@ local function laneBody(s, x, y, w, h, lane, cardHeight)
 end
 
 return function(s, x, y, w, h)
-  local compact = w < #s.cache.lanes * 24
+  local compact = w < 72
   local gap = w >= 126 and 3 or 1
   local headerH = h >= 10 and 3 or 1
   local padding = h >= 12 and 1 or 0
@@ -267,13 +273,19 @@ return function(s, x, y, w, h)
   local bodyY = y + headerH + padding
   s.cache.regions = {}
   if compact then gap = 0 end
-  local visible = math.min(#list, math.floor(w / 8))
+  local visible = math.min(#list, math.floor(w / (compact and 8 or 26)))
   local first = math.max(1, math.min(s.state.lane - math.floor(visible / 2), #list - visible + 1))
   for lane = first, first + visible - 1 do
     local start = math.floor((w + gap) * (lane - first) / visible)
     local finish = math.floor((w + gap) * (lane - first + 1) / visible) - gap
     local laneX, laneW = x + start, finish - start
     laneHeader(s, laneX, y, laneW, headerH, lane, compact)
+    if not compact and lane == first and first > 1 then
+      s:button(laneX, y + math.floor(headerH / 2), 2, 1, "‹", s.colors.accent, s.colors.tint, "lane", first - 1)
+    end
+    if not compact and lane == first + visible - 1 and lane < #list then
+      s:button(laneX + laneW - 1, y + math.floor(headerH / 2), 1, 1, "›", s.colors.accent, s.colors.tint, "lane", lane + 1)
+    end
     if not compact then
       s:fill(laneX, y + headerH, laneW, padding, s.colors.lane)
       laneBody(s, laneX, bodyY, laneW, bodyH, lane, cardH)

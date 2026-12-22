@@ -85,20 +85,24 @@ Press **L** on the board to switch between English (`en`) and Simplified Chinese
 
 New blocks use the `locale` option first, then the first nonempty variable in the Rex Server environment, checking `REX_BOARD_LOCALE`, `LC_ALL`, `LC_MESSAGES` and `LANG` in order. Chinese locales such as `zh_CN.UTF-8` select Simplified Chinese. English is the fallback. Existing boards from the Chinese-only plugin open in Chinese after the upgrade.
 
-Version 0.12.3 starts with **To do**, **In progress**, **In review** and **Done**. Press **B** to switch boards or manage columns. A narrow pane shows cards from one column at a time. Manual moves and agent updates set the task column. Legacy cards with only runs follow the latest run until the first move or progress update.
+Version 0.13.1 follows ETA’s fixed order of **To do, In progress, In review, Blocked, Done, Backlog, Cancelled**. **Y** toggles finished work. New panes hide the Done column and cancelled cards by default. Upgraded panes initially show both. Existing review entries migrate to `in_review` and cards in custom columns move to To do.
+
+Click **+** in a column header. Backlog preselects Backlog, other columns preselect To do. Click either state or press **Ctrl+T** to toggle. Use **M** to change a leaf task’s state. **A** accepts a review and **Z** requests changes. Board-launched runs move to In review on success and Blocked on failure. External sessions report through the CLI or API.
 
 When you return to a board tab, it draws the cached cards first and checks for changes if the last refresh was at least a second ago. The board also checks every five seconds and keeps the last snapshot visible while offline.
 
 Cards show the most recent progress message or review result, including after acceptance. Until the first message arrives, the card shows the task description. Press **/** to search the full text of the latest message or **Enter** to read the original description and history.
 
-Each board has its own cards and columns. To group work that shares a workflow, use **P** to filter projects on the default board. Clicking a card opens a drawer on the right. In narrow panes the details fill the pane.
+Each board has its own cards and the same fixed states. Use **P** to filter projects. Clicking a card opens a drawer on the right. In narrow panes the details fill the pane.
 
-For a sign-in redesign, add “Adapt the layout” as a subtask. Then add “Test keyboard navigation” and enter the layout task number as its prerequisite. The parent shows completion and a segmented progress bar. Details group siblings into steps. Tasks within a step can run in parallel. The keyboard card displays “Waiting RB-…” until the layout reaches Done. Click a relationship badge to open the linked task. Dependencies are advisory and allow manual moves and agent updates.
+Parent status follows the non-cancelled children. All done yields Done. All reviewed or done yields In review. Otherwise the first match wins, in order of any in progress, any blocked, partial review or completion (In progress), any to do, then Backlog. Cancelling every child blocks the parent. Cancelling the parent cancels unfinished descendants. Restoring it recomputes its state. Archive and restore include the full subtree.
+
+For example, set “Adapt the layout” as a prerequisite of “Test keyboard navigation”. The keyboard card waits until the layout reaches In review or Done. **G** also offers **Require completion**. Children inherit ancestor dependencies. A cancelled prerequisite blocks downstream work. Restoring or removing it releases automatically blocked tasks to To do while preserving manual blocks.
 
 | Action | Controls |
 | --- | --- |
 | Open actions and type to filter | H or Shift+/, Esc to dismiss |
-| Create, switch or rename boards, manage columns or remove empty custom columns | B or click the board name |
+| Create, switch or rename boards | B or click the board name |
 | Edit title, description, priority, labels and due date | E, Tab to switch, Enter to save |
 | Move between columns or boards, reorder within a column | M |
 | Archive or restore | X to confirm archive, U to pick a card to restore |
@@ -149,13 +153,17 @@ For a remote Rex client, also copy `plugin/rex-board/shortcuts.lua` into `rex-bo
 
 Session rows show the registered title or live Rex terminal title, falling back to a linked task, draft or workspace. Press **S** and type a title, Codex, Agy, a runtime name or a full session ID. Assign an origin, executor, reviewer or related session. Select a session to see its linked cards. The CLI registers `REX_BLOCK` automatically. Use `rex-board --block block:UUID context` to specify it or **Set Rex terminal** to connect an older session. Pick a local terminal or choose another Rex session and then its terminal. Cross-session jumps require a client that supports `session.select`. The last session registered for a terminal owns its jump target. Unlinking preserves history.
 
-**F** uses absolute paths on the Rex Server host. Each file can be up to 32 MiB. Linux file operations use curl and GNU coreutils. Choose a new path for downloads. The daemon stores file content in the attachments directory and records the name, size and SHA-256 in SQLite.
+**F** offers local files and Rex Server paths. Use absolute paths on Linux and choose a new path for downloads. The daemon stores files in the attachments directory and saves the name, size and SHA-256 in SQLite.
 
 ### Comments and Mac clipboard
 
 Paste multiline text in task details or click the input at the bottom. Ctrl+A selects all and Ctrl+C copies the draft. Esc leaves the input. Each task keeps its own draft in the current block until the plugin reloads. When editing an existing comment, Esc cancels the edit and restores the draft.
 
-On the Mac running Rex, run `bash scripts/install-mac-clipboard.command` once. The installer backs up your local Rex configuration, loads `rex-board-clipboard.lua`, binds **⌘V** to the paste action, checks the configuration and reloads it. Other panes and plain text use the Rex paste action. Check shortcut precedence if you have customized ⌘V in the client.
+Click **+ File** or press **Ctrl+O** in the editor. Rex forwards a task-specific upload page to your local browser for ten minutes. Choose, drop or paste files and screenshots. Selecting a folder uploads a ZIP. Each file or folder can be up to 32 MiB. Return to Rex and press Enter to post the attached files with or without a message.
+
+By default comments stay on the board. Click **@** or press **Ctrl+G** to select a linked terminal. Posting then also submits the comment and task reference to Codex or Agy. The comment stays saved if delivery fails. The timeline shows User, System, API or an agent with a short session ID. Older records without attribution show Unknown author.
+
+For direct Finder paste, run `bash scripts/install-mac-clipboard.command` on the Mac running Rex. This optional bridge backs up the local configuration, binds **⌘V** and reloads the client configuration. It requires local execution of the clipboard script on macOS.
 
 Copy files or folders in Finder and press **⌘V** in task details. Folders upload as ZIP archives and screenshots as PNG images. Each file or archive can be up to 32 MiB. Keep the task open during upload. Attachments are saved immediately. Press Enter to send the comment and **F** to view, download or remove attachments. You can also run `bash scripts/copy-image.sh` to convert an image to a PNG data URL and paste it in task details.
 
@@ -184,6 +192,7 @@ The agent chooses when to submit work. The CLI reads `CODEX_THREAD_ID` or `ANTIG
 | Submit a draft | `rex-board draft search-idea "Support pinyin search"` |
 | Create or discard a draft | `rex-board confirm DRAFT_ID`, `rex-board discard DRAFT_ID` |
 | Report progress | `rex-board progress TASK_ID "Found the cause"` |
+| Report a blocker or add a comment | `rex-board blocked TASK_ID "Waiting for access"` or `rex-board comment TASK_ID "Checking"` |
 | Submit for review | `rex-board review TASK_ID "Fixed and tested"` |
 
 Use a distinct request key per task in a session. Use `--project NAME` before `create`, `draft`, `track` or `list`. Retry with the same key, project, title and description to retrieve the original record. The compatibility command `track` reuses the current run’s task when available and otherwise behaves like `create`. Run `rex-board --help` for all commands.

@@ -95,9 +95,11 @@ local function content(s, card, w)
   end
   if #links == 0 and not card.latestSession then text(t.noAgent, c.muted) end
 
+  if t[task.status_reason] then text(t[task.status_reason], c.danger, true) end
   local progress = card.completed .. "/" .. #card.children
   if #card.children > 0 then
     section(t.subtasks .. "  " .. progress, "G " .. t.relationsShort, "g")
+    text(t.derived, c.muted)
   else
     section(t.relations, "G " .. t.actions, "g")
   end
@@ -121,8 +123,8 @@ local function content(s, card, w)
     local other = edge.card
     if not other.task.archived and edge.kind ~= "parent" and edge.kind ~= "child" then
       local kind = edge.kind
-      if kind == "blocks" and card.column == "done" then kind = "nextTasks" end
-      if kind == "blocked_by" and other.column == "done" then kind = "dependencies" end
+      if kind == "blocks" and edge.satisfied then kind = "nextTasks" end
+      if kind == "blocked_by" and edge.satisfied then kind = "dependencies" end
       if kind ~= "blocked_by" then
         local label = t[kind] .. "  " .. other.ref .. "  " .. other.title
         link(label, t[other.status.key], "navigate", other.task.id)
@@ -130,7 +132,7 @@ local function content(s, card, w)
     end
   end
   for _, file in ipairs(task.attachments or {}) do
-    link(file.name, file.size .. " B", "f")
+    if not file.comment_id then link(file.name, file.size .. " B", "f") end
   end
 
   local hasComments = false
@@ -145,6 +147,9 @@ local function content(s, card, w)
     part(entry, 3, 13, model.date(event.at, "%m/%d %H:%M"), c.muted)
     part(entry, 16, w - 16, event.label, c.ink, nil, nil, nil, true)
     paragraph(event.body, 3)
+    for _, file in ipairs(task.attachments or {}) do
+      if file.comment_id == event.id and event.id then link(file.name, file.size .. " B", "f") end
+    end
   end
   text("○  " .. model.date(task.created_at, "%m/%d %H:%M") .. "   " .. t.createdShort, c.muted)
   if #card.runs > 0 then section(string.format(t.runs, #card.runs)) end
@@ -207,7 +212,7 @@ return function(s, start, size)
   local footer = tall and s.height - 2 or s.height - 1
   local bottom = composer.draw(s, x, footer - (tall and 2 or 1), w) - 1
   if tall then s:fill(start + 1, footer - 1, size - 1, 4, c.canvas) end
-  if card.column == "review" then
+  if card.column == "in_review" and #card.children == 0 then
     toolbar(footer, {{t.accept, "a", c.success, c.successTint}, {"Z " .. t.feedback, "z", c.danger, c.dangerTint}})
   else
     toolbar(footer, {{"F " .. t.files, "f"}, {t.projectAction, "p"}})
@@ -222,6 +227,9 @@ return function(s, start, size)
   local err = cache.formError or cache.error
   if err then
     s:write(x, bottom, i18n.error(t, err), c.danger, c.paper, true, w)
+    bottom = bottom - 1
+  elseif cache.sent == card.task.id then
+    s:write(x, bottom, t.sent, c.success, c.paper, true, w)
     bottom = bottom - 1
   elseif cache.transfer and cache.transfer.task == card.task.id then
     local progress = math.floor(75 * cache.transfer.offset / cache.transfer.size)

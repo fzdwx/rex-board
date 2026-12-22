@@ -9,9 +9,10 @@ local menu = require("rex-board.menu")
 local manage = require("rex-board.manage")
 local panes = require("rex-board.panes")
 
-local function beginTask(block)
+local function beginTask(block, lane)
   local cache = block.cache
   cache.mode = "new"
+  cache.initialStatus = cache.columns[lane or block.state.lane].id == "backlog" and "backlog" or "todo"
   cache.focus = "title"
   cache.title = rex.tui.field {}
   cache.description = rex.tui.field {}
@@ -130,6 +131,8 @@ local function newTaskKey(block, event)
   if cache.saving then return end
   if k == "esc" then
     cache.mode = "board"
+  elseif k == "ctrl+t" then
+    cache.initialStatus = cache.initialStatus == "todo" and "backlog" or "todo"
   elseif k == "enter" then
     saveTask(block)
   elseif k == "tab" or k == "shift+tab" then
@@ -206,7 +209,7 @@ local function detailKey(block, k)
     cache.mode, cache.focus, cache.formError = "editProject", "project", nil
     cache.editID, cache.editTask = task.id, task
     cache.project = rex.tui.field { text = task.project or "" }
-  elseif k == "a" and cache.selected.status == model.workflow.review then
+  elseif k == "a" and cache.selected.status == model.workflow.in_review and #cache.selected.children == 0 then
     local task = cache.selected.task
     local result, err
     if task.revision then result, err = api.change(block, task, { action = "accept" })
@@ -239,6 +242,9 @@ local function boardKey(block, k)
     if cache.drafts[1] then
       cache.mode, cache.draftID, cache.formError = "drafts", cache.drafts[1].id, nil
     end
+  elseif k == "y" and not state.session_view then
+    state.show_done = not state.show_done
+    model.filter(block, false)
   elseif k == "n" then
     beginTask(block)
   elseif k == "p" then
@@ -300,7 +306,10 @@ end
 
 local function paste(block, event)
   local cache = block.cache
-  if cache.mode == "menu" then return menu.input(block, {}, event.text) end
+  if cache.mode == "menu" then
+    if cache.menu.uploadTarget and not cache.menu.save and clipboard.image(block, event.text) then return end
+    return menu.input(block, {}, event.text)
+  end
   if cache.mode == "detail" then
     if not clipboard.image(block, event.text) then composer.insert(block, event.text) end
     return
@@ -315,6 +324,16 @@ end
 local function click(block, hit)
   local cache = block.cache
   local action, value = hit.action, hit.value
+  if action == "pickFile" then
+    cache.formError = clipboard.pick(block)
+    return
+  end
+  if action == "f" then return manage.open(block, "f") end
+  if action == "recipient" then return composer.recipient(block) end
+  if action == "y" and cache.mode == "detail" and hit.x < cache.drawerX then
+    cache.mode = "board"
+    return boardKey(block, "y")
+  end
   if action == "compose" then return composer.focus(block) end
   if action == "sendComment" then return composer.send(block) end
   if cache.composing then
@@ -330,6 +349,10 @@ local function click(block, hit)
     if not cache.menu.save then menu.input(block, {key = "enter"}) end
   elseif action == "navigate" or action == "j" or action == "q" then
     manage.open(block, action, value)
+  elseif action == "newInLane" then
+    beginTask(block, value)
+  elseif action == "initialStatus" then
+    cache.initialStatus = value
   elseif action == "lane" then
     cache.mode = "board"
     model.select(block, value, cache.row)
@@ -371,7 +394,7 @@ local function mouse(block, event)
       projects.move(cache, delta)
     elseif cache.mode == "board" then
       local lane = block.state.lane
-      for i, region in ipairs(cache.regions or {}) do
+      for i, region in pairs(cache.regions or {}) do
         if event.x >= region.x and event.x < region.x + region.width then lane = i end
       end
       model.select(block, lane, cache.row + delta)

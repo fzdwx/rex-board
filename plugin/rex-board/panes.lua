@@ -100,6 +100,37 @@ local function resolve(id)
   if target and target.block_id == id and target.window_id then return target end
 end
 
+-- Recheck the foreground program and paste mode immediately before submission.
+-- A terminal binding can outlive the agent and return to a shell.
+function panes.message(session, provider, text)
+  local target = resolve(session.block_id)
+  if not target or (provider ~= "codex" and provider ~= "agy") then return false end
+  local sent = withSession(target.session_id, function(args)
+    local function call(method, input)
+      return rex.call("com.superlogical.terminal." .. method, {
+        session_id = args.session_id, block_id = session.block_id, args = input or {},
+      })
+    end
+    local modes = call("modes")
+    local paste = false
+    for _, mode in ipairs(modes and modes.modes or {}) do
+      if mode.name == "bracketed_paste" and mode.set then paste = true end
+    end
+    if not paste then return end
+    local status = call("program_status")
+    for _, record in ipairs(status and status.records or {}) do
+      if record.state == "blocked" then return end
+    end
+    local process = call("process")
+    local fg = process and process.foreground
+    if not fg then return end
+    local executable = (fg.script or fg.path or fg.name or ""):match("([^/]+)$")
+    if executable ~= provider and executable ~= provider .. ".js" then return end
+    return call("input", {parts = {{paste = text}, {key = "enter"}}})
+  end)
+  return sent and sent.bytes_written > 0
+end
+
 function panes.title(id)
   local target = resolve(id)
   if not target then return end

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -31,20 +30,17 @@ func constraint(err error) error {
 
 func readBoard(row scanner) (domain.Board, error) {
 	var b domain.Board
-	var raw string
-	err := row.Scan(&b.ID, &b.Name, &b.Revision, &raw)
-	if err == nil {
-		err = json.Unmarshal([]byte(raw), &b.Columns)
-	}
+	b.Columns = fixedColumns()
+	err := row.Scan(&b.ID, &b.Name, &b.Revision)
 	return b, err
 }
 
 func loadBoard(ctx context.Context, tx *sql.Tx, id string) (domain.Board, error) {
-	return readBoard(tx.QueryRowContext(ctx, "SELECT id,name,revision,columns_json FROM boards WHERE id=?", id))
+	return readBoard(tx.QueryRowContext(ctx, "SELECT id,name,revision FROM boards WHERE id=?", id))
 }
 
 func (s Reader) Boards(ctx context.Context) ([]domain.Board, error) {
-	rows, err := s.query.QueryContext(ctx, "SELECT id,name,revision,columns_json FROM boards ORDER BY rowid")
+	rows, err := s.query.QueryContext(ctx, "SELECT id,name,revision FROM boards ORDER BY rowid")
 	if err != nil {
 		return nil, err
 	}
@@ -88,58 +84,10 @@ func (s *Store) ChangeBoard(ctx context.Context, id string, a domain.Action) (do
 		if b.Revision != a.Revision {
 			return b, ErrConflict
 		}
-		i := columnIndex(b, a.ID)
-		switch a.Action {
-		case "rename":
-			if name == "" {
-				return b, ErrInput
-			}
-			b.Name = name
-		case "add":
-			if name == "" {
-				return b, ErrInput
-			}
-			b.Columns = append(b.Columns, domain.Column{ID: newID("col"), Name: name})
-		case "column":
-			if i < 0 || name == "" {
-				return b, ErrInput
-			}
-			b.Columns[i].Name = name
-		case "remove":
-			if i < 0 || !strings.HasPrefix(a.ID, "col_") {
-				return b, ErrInput
-			}
-			var used bool
-			err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM task_fields WHERE board_id=? AND column_id=?)", id, a.ID).Scan(&used)
-			if err != nil {
-				return b, err
-			}
-			if used {
-				return b, ErrConflict
-			}
-			b.Columns = slices.Delete(b.Columns, i, i+1)
-		case "move":
-			if i < 0 {
-				return b, ErrInput
-			}
-			col := b.Columns[i]
-			b.Columns = slices.Delete(b.Columns, i, i+1)
-			j := len(b.Columns)
-			if a.Before != "" {
-				j = columnIndex(b, a.Before)
-			}
-			if j < 0 {
-				return b, ErrInput
-			}
-			b.Columns = slices.Insert(b.Columns, j, col)
-		default:
+		if a.Action != "rename" || name == "" {
 			return b, ErrInput
 		}
-		raw, err := json.Marshal(b.Columns)
-		if err != nil {
-			return b, err
-		}
-		_, err = tx.ExecContext(ctx, "UPDATE boards SET name=?,columns_json=?,revision=revision+1 WHERE id=?", b.Name, string(raw), id)
+		_, err = tx.ExecContext(ctx, "UPDATE boards SET name=?,revision=revision+1 WHERE id=?", name, id)
 		if err != nil {
 			return b, constraint(err)
 		}
@@ -151,19 +99,14 @@ func (s *Store) ChangeBoard(ctx context.Context, id string, a domain.Action) (do
 	return b, tx.Commit()
 }
 
-// Empty placement preserves the legacy run-based view until the first explicit move or update.
-const effectiveColumn = `COALESCE(NULLIF(f.column_id,''),(SELECT CASE status
- WHEN 'success' THEN 'done' WHEN 'queued' THEN 'in_progress' WHEN 'running' THEN 'in_progress' ELSE 'todo' END
- FROM task_runs WHERE task_id=t.id ORDER BY created_at DESC,rowid DESC LIMIT 1),'todo')`
-
 const taskQuery = `SELECT t.id,t.title,t.description,t.project,t.created_at,t.updated_at,
- f.number,f.revision,f.board_id, ` + effectiveColumn + `,f.position,f.archived,f.priority,f.labels,f.due
+ f.number,f.revision,f.board_id, f.column_id,f.status_reason,f.position,f.archived,f.priority,f.labels,f.due
  FROM tasks t JOIN task_fields f ON t.id=f.task_id`
 
 func readTask(row scanner) (domain.Task, error) {
 	var t domain.Task
 	var created, updated string
-	err := row.Scan(&t.ID, &t.Title, &t.Description, &t.Project, &created, &updated, &t.Number, &t.Revision, &t.BoardID, &t.ColumnID, &t.Position, &t.Archived, &t.Priority, &t.Labels, &t.Due)
+	err := row.Scan(&t.ID, &t.Title, &t.Description, &t.Project, &created, &updated, &t.Number, &t.Revision, &t.BoardID, &t.ColumnID, &t.StatusReason, &t.Position, &t.Archived, &t.Priority, &t.Labels, &t.Due)
 	if err != nil {
 		return t, err
 	}
@@ -229,13 +172,13 @@ func moveTask(ctx context.Context, tx *sql.Tx, t domain.Task, a domain.Action) e
 	if err != nil {
 		return err
 	}
-	if columnIndex(b, a.ID) < 0 || t.Archived {
+	if columnIndex(b, a.ID) < 0 {
 		return ErrInput
 	}
-	// Materialize the order including legacy cards which have only execution history.
+
 	rows, err := tx.QueryContext(ctx, `SELECT f.task_id FROM task_fields f JOIN tasks t ON t.id=f.task_id
  WHERE f.board_id=? AND f.archived=0 AND f.task_id<>? AND
- `+effectiveColumn+`=?
+ f.column_id=?
  ORDER BY f.position,t.updated_at DESC,t.id`, board, t.ID, a.ID)
 	if err != nil {
 		return err
@@ -262,7 +205,7 @@ func moveTask(ctx context.Context, tx *sql.Tx, t domain.Task, a domain.Action) e
 	ids = slices.Insert(ids, i, t.ID)
 	for j, id := range ids {
 		if id == t.ID {
-			_, err = tx.ExecContext(ctx, "UPDATE task_fields SET board_id=?,column_id=?,position=? WHERE task_id=?", board, a.ID, j+1, id)
+			_, err = tx.ExecContext(ctx, "UPDATE task_fields SET status_reason=CASE WHEN column_id=? THEN status_reason ELSE '' END,active_run=CASE WHEN column_id=? THEN active_run ELSE '' END,archived=0,board_id=?,column_id=?,position=? WHERE task_id=?", a.ID, a.ID, board, a.ID, j+1, id)
 		} else {
 			_, err = tx.ExecContext(ctx, "UPDATE task_fields SET position=?,revision=revision+1 WHERE task_id=? AND position<>?", j+1, id, j+1)
 		}

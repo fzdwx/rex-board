@@ -43,6 +43,7 @@ local function open(block, shortcut, value)
       cache.formError = "outsideSession"
       return cache.formError
     end
+    if target.column == "done" or target.column == "cancelled" then state.show_done = true end
     state.selected, state.board_id = id, target.task.board_id
     if state.project ~= nil and state.project ~= (target.task.project or "") then state.project = nil end
     cache.query, cache.mode, cache.menu = "", "detail", nil
@@ -66,7 +67,7 @@ local function open(block, shortcut, value)
   local function boardName(key, action, value)
     return function()
       menu.form(block, t[key], {{ key = "value", label = t[key], value = value }}, function(fields)
-        fields.action, fields.id = action, column.id
+        fields.action = action
         return boardChange(fields, key == "newBoard")
       end)
     end
@@ -84,27 +85,6 @@ local function open(block, shortcut, value)
     end
     table.insert(rows, {label = "＋ " .. t.newBoard, run = boardName("newBoard", "create")})
     table.insert(rows, {label = t.renameBoard, run = boardName("renameBoard", "rename", board.name)})
-    table.insert(rows, {label = "＋ " .. t.newColumn, run = boardName("newColumn", "add")})
-    local name = model.columnName(t, column)
-    table.insert(rows, {label = t.renameColumn .. " · " .. name, run = boardName("renameColumn", "column", name)})
-    if lane > 1 then
-      table.insert(rows, {label = t.columnLeft, run = function()
-        return boardChange({action = "move", id = column.id, before = board.columns[lane - 1].id})
-      end})
-    end
-    if lane < #board.columns then
-      table.insert(rows, {label = t.columnRight, run = function()
-        local nextColumn = board.columns[lane + 2]
-        return boardChange({action = "move", id = column.id, before = nextColumn and nextColumn.id})
-      end})
-    end
-    if column.id:match("^col_") then
-      table.insert(rows, {label = t.removeColumn, run = function()
-        menu.open(block, t.removeColumn, {{label = name .. " · " .. t.confirmAction, run = function()
-          return boardChange({action = "remove", id = column.id})
-        end}})
-      end})
-    end
     menu.open(block, t.boards, rows)
   end
 
@@ -126,8 +106,15 @@ local function open(block, shortcut, value)
   local function move()
     local rows = {}
     for _, col in ipairs(board.columns) do
-      if col.id ~= card.column then
-        table.insert(rows, {label = model.columnName(t, col), run = function()
+      local parent = #card.children > 0
+      local allowed = not parent or col.id == "cancelled" or (card.column == "cancelled" and col.id == "todo")
+      if col.id ~= card.column and allowed then
+        table.insert(rows, {label = parent and col.id == "todo" and t.resumeTree or model.columnName(t, col), run = function()
+          if parent and col.id == "cancelled" then
+            return menu.open(block, t.cancelTree, {{label = t.confirmAction, run = function()
+              return change({action = "move", id = col.id})
+            end}})
+          end
           return change({action = "move", id = col.id})
         end})
       end
@@ -148,7 +135,7 @@ local function open(block, shortcut, value)
     for _, b in ipairs(cache.boards) do
       if b.id ~= board.id then
         table.insert(rows, {label = t.moveBoard .. " · " .. b.name, run = function()
-          return change({action = "move", value = b.id, id = "todo"})
+          return change({action = "move", value = b.id, id = card.column})
         end})
       end
     end
@@ -177,7 +164,16 @@ local function open(block, shortcut, value)
     add("m", "move", move)
     if not state.session_view then add("v", "split", function() return panes.split(block, menu) end) end
   end
-  if not state.session_view then add("b", "boards", boards) end
+  if not state.session_view then
+    add("b", "boards", boards)
+    if previous == "board" then
+      add("y", state.show_done and "hideDone" or "showDone", function()
+        state.show_done = not state.show_done
+        menu.close(block)
+        model.filter(block, false)
+      end)
+    end
+  end
   collaboration.actions(block, t, task, add, change, finish, navigate)
   if task then
     add("x", "archive", function()

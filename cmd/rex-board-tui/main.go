@@ -126,12 +126,12 @@ func renderOnce(ctx context.Context, client boardClient) error {
 
 func taskDetails(task boardTask, runtimeNames, sessionNames map[string]string) (string, string, string) {
 	if len(task.Runs) == 0 {
-		return "pending", "unassigned", ""
+		return firstNonEmpty(task.ColumnID, "pending"), "unassigned", ""
 	}
 	run := task.Runs[0]
 	runtimeName := firstNonEmpty(runtimeNames[run.RuntimeID], run.RuntimeID, "unassigned")
 	sessionID := firstNonEmpty(sessionNames[run.SessionID], run.SessionID, "")
-	return firstNonEmpty(string(run.Status), string(domain.RunStatusQueued)), runtimeName, sessionID
+	return firstNonEmpty(task.ColumnID, string(run.Status), string(domain.RunStatusQueued)), runtimeName, sessionID
 }
 
 func firstNonEmpty(values ...string) string {

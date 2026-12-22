@@ -74,7 +74,7 @@ end
 
 function api.create(block, title, description, project)
   return request(block, "/api/tasks", {
-    board_id = block.state.board_id, title = trim(title), description = trim(description), project = trim(project),
+    board_id = block.state.board_id, column_id = block.cache.initialStatus, title = trim(title), description = trim(description), project = trim(project),
   })
 end
 
@@ -91,6 +91,7 @@ function api.accept(block, id)
 end
 
 function api.change(block, task, action)
+  action.actor = "user"
   action.revision = task.revision
   return request(block, "/api/tasks/" .. task.id .. "/actions", action)
 end
@@ -103,6 +104,10 @@ function api.board(block, board, action)
   if not board then return request(block, "/api/boards", action) end
   action.revision = board.revision
   return request(block, "/api/boards/" .. board.id .. "/actions", action)
+end
+
+function api.uploadWindow(block, task)
+  return request(block, "/api/tasks/" .. task.id .. "/upload-window", {locale = block.state.locale})
 end
 
 function api.file(block, task, file)
@@ -126,7 +131,7 @@ function api.file(block, task, file)
     return request(block, path .. "/delete", { revision = task.revision })
   end
   local name = file.name:gsub("([^%w%._%-])", function(c) return string.format("%%%02X", c:byte()) end)
-  return request(block, path .. "?revision=" .. task.revision .. "&name=" .. name, nil, file)
+  return request(block, path .. "?actor=user&revision=" .. task.revision .. "&name=" .. name, nil, file)
 end
 
 return api

@@ -5,6 +5,8 @@ description: Read or write Rex Board tasks, drafts, session links, progress and 
 
 # Rex Board
 
+When working on a tracked task, use its ID from the comment or `REX_BOARD_TASK_ID`. Read `show` for context, including new comments. Keep the board current with `progress` while working, `blocked` with the reason when stuck, and `review` with the result and checks when ready. Use `comment` for replies that leave the status intact. Parent states follow subtasks. Report against the relevant child. Leave acceptance to the user unless explicitly requested.
+
 Choose the operations that fit the conversation. Commands return JSON. Use `rex-board --help` for flags.
 
 | Operation | Command |
@@ -18,6 +20,8 @@ Choose the operations that fit the conversation. Commands return JSON. Use `rex-
 | Submit a draft | `rex-board draft KEY "title" "description"` |
 | Resolve a draft | `rex-board confirm DRAFT_ID` or `rex-board discard DRAFT_ID` |
 | Report progress on an existing task | `rex-board progress TASK_ID "update"` |
+| Report a blocker | `rex-board blocked TASK_ID "reason"` |
+| Reply as this session | `rex-board comment TASK_ID "reply"` |
 | Submit a result for review | `rex-board review TASK_ID "result"` |
 | Read the revision, linked tasks, review feedback and files | `rex-board show TASK_ID` |
 | Submit an action with the revision returned by show | `rex-board action TASK_ID '{"action":"comment","revision":3,"value":"Retested"}'` |

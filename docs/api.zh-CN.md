@@ -13,7 +13,7 @@ Agent 可以直接向 `rex-boardd` 发送请求。下面的示例使用默认服
 | `/api/tracking/context` | 传入 `provider`（`codex` 或 `agy`）和 `provider_session_id`，可选传入 `runtime_id`、`host`、`workspace`。后续请求使用返回的 `session_id`。 |
 | `/api/tracking/intake` | 传入 `session_id`、`request_id`、`title` 和可选的 `description`。提交草稿时额外传入 `"draft": true`。同一会话内使用相同请求键和内容重试可取回原记录。 |
 | `/api/tracking/drafts/{id}` | 将 `state` 设为 `created` 确认建卡，或设为 `discarded` 放弃草稿。 |
-| `/api/tasks/{taskID}/updates` | 传入 `session_id`、`state`（`in_progress` 或 `review`）和 `message`。提交验收时需附上结果，由用户在 Rex 中验收。 |
+| `/api/tasks/{taskID}/updates` | 传入 `session_id`、`state`（`in_progress`、`blocked` 或 `in_review`）和 `message`。提交验收需附上结果。旧输入 `review` 会转成 `in_review`。 |
 
 读取完整看板，包括任务、草稿、运行环境和会话。
 
@@ -33,17 +33,20 @@ curl http://127.0.0.1:4318/api/board
 
 用 `GET /api/boards` 列出看板，向 `POST /api/boards` 提交 `{"value":"发布计划"}` 创建看板。调用 `POST /api/tasks` 时可指定 `board_id`。Agent 提交或确认草稿创建的任务归入 `default`。查询 `GET /api/board` 和 `GET /api/tasks` 时可按 `board_id` 筛选，`archived=true` 仅返回归档任务，`archived=all` 返回全部。
 
-`GET /api/tasks/{taskID}` 返回单卡详情，包括进度、执行、会话、关系、活动和附件。提交动作时传入当前任务或看板的 `revision`。如收到 HTTP 409，请先读取最新内容再处理冲突。循环依赖、重复关系或删除非空列也会返回 409。
+GET `/api/tasks/{taskID}` 返回任务、进度、执行、会话、关系、活动和附件。操作时传当前 `revision`。版本冲突、循环依赖或手动推进父任务返回 409。
+
+固定状态按 `todo, in_progress, in_review, blocked, done, backlog, cancelled` 排列。新建任务和子任务可传 `column_id`，允许 `todo` 或 `backlog`。默认前置在待验收时满足，关系传 `require_done: true` 可要求完成。父任务按子任务汇总，取消会递归取消未完成后代。
 
 | POST 接口 | JSON 字段 |
 | --- | --- |
-| `/api/boards/{boardID}/actions` | `action` 填 `rename` 改看板名或 `add` 新增列，名称填入 `value`。用 `column` 加列 `id` 和 `value` 改列名。用 `move` 加列 `id` 和可选的 `before` 调整顺序。用 `remove` 加列 `id` 删除空自定义列。 |
+| `/api/boards/{boardID}/actions` | 用 `rename` 和 `value` 重命名看板。 |
+| `/api/tasks/{taskID}/upload-window` | 传 `locale`，返回仅供当前任务使用的临时上传窗口 `url` 和 `upload_id`。 |
 | `/api/tasks/{taskID}/actions` | `edit` 支持 `title`、`description`、`priority`（P0～P3）、`labels`（字符串）、`project` 和 `due`（YYYY-MM-DD）。省略的字段保留原值，空字符串可清空可选字段。 |
 | 同一任务接口 | `move` 的 `id` 是目标列 ID，可用 `value` 指定目标看板 ID，用 `before` 指定插入位置的任务 ID。省略 `before` 时移至列末。用 `archive` 和 `restore` 归档及恢复。 |
 | 同一任务接口 | `link` 传入会话记录 `id` 和角色 `kind`（`origin`、`executor`、`reviewer` 或 `related`）。`unlink` 传入会话 `id`。 |
-| 同一任务接口 | `subtask` 用 `value` 传入子任务标题，可选 `description` 和前置任务的内部 `id`。在同一个事务内创建待办、继承父任务看板和项目并写入关系。返回更新后的父任务。 |
-| 同一任务接口 | `relate`、`unrelate` 传入另一张卡的 `id`。从当前任务的角度指定 `kind`，可填 `parent`、`child`、`blocks`、`blocked_by` 或 `related`。每张卡最多有一个父任务，阻塞提示允许手动推进。 |
-| 同一任务接口 | `comment`、`edit_comment` 用 `value` 传正文。编辑和 `delete_comment` 还需传评论事件 `id`。对待验收任务使用 `return` 并在 `value` 填写退回意见，或用 `accept` 验收。 |
+| 同一任务接口 | `subtask` 用 `value` 传入子任务标题，可选 `description` 和前置任务的内部 `id`。在同一个事务内创建任务、继承父任务看板和项目并写入关系。返回更新后的父任务。 |
+| 同一任务接口 | `relate`、`unrelate` 传入另一张卡的 `id`。从当前任务的角度指定 `kind`，可填 `parent`、`child`、`blocks`、`blocked_by` 或 `related`。每张卡最多有一个父任务，前置未满足时看板暂停启动执行，仍可手动推进。 |
+| 同一任务接口 | `comment` 接受 `value` 和可选附件 ID 数组 `attachments`。用 `session_id` 标识 Agent，界面传 `actor: "user"`。编辑或删除需传评论 `id`。待验收任务用 `return` 加 `value` 退回或用 `accept` 通过。 |
 | `/api/sessions/{sessionID}/block` | 用 `{"block_id":"block:UUID"}` 登记终端。也可在 `POST /api/tracking/context` 中传入 `block_id`。 |
 
 向 `POST /api/tasks/{taskID}/attachments?revision=N&name=FILE` 发送二进制内容，文件名按 URL 编码。若使用 Base64，请加 `Content-Transfer-Encoding: base64` 请求头。解码后大小上限为 32 MiB。用 `GET /api/tasks/{taskID}/attachments/{fileID}` 下载。删除时在下载路径后加 `/delete`，用 POST 发送 `{"revision":N}`。

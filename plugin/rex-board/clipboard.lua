@@ -1,13 +1,67 @@
 local api = require("rex-board.api")
 local model = require("rex-board.model")
 local panes = require("rex-board.panes")
+local menu = require("rex-board.menu")
 local clipboard = {}
 
 local maxSize = 32 * 1024 * 1024
 
 function clipboard.target(block)
   local cache = block.cache
-  if cache.mode == "detail" and cache.selected then return cache.selected.task.id end
+  if not cache.selected then return end
+  local id = cache.selected.task.id
+  if cache.mode == "detail" or (cache.mode == "menu" and cache.menu.uploadTarget == id) then return id end
+end
+
+local function draft(cache, id)
+  local field = cache.comments[id] or {left = "", right = ""}
+  cache.comments[id] = field
+  return field.original or field
+end
+
+function clipboard.pick(block)
+  local cache = block.cache
+  local info = rex.session.describe_block {block_id = block.id}
+  local owner = info and info.block and info.block.owner
+  if not owner then
+    local session = rex.session.view {}
+    local result = session and rex.call("client.list", {session_id = session.session_id, kinds = {"app"}})
+    local clients = result and result.clients or {}
+    if #clients ~= 1 then return "openFailed" end
+    owner = clients[1].client_id
+  end
+  if cache.menu and cache.menu.uploadTarget ~= cache.selected.task.id then return "conflict" end
+  local task = cache.selected.task
+  local window, err = api.uploadWindow(block, task)
+  if not window then return err end
+  if not window.url:match("^http://127%.0%.0%.1:%d+/%w+$") then return "invalidURL" end
+  local opened = rex.exec({"rex", "--autostart=false", "-C", owner, "open", window.url}, {timeout = 12})
+  if not opened or not opened.ok then return "openFailed" end
+  local field = draft(cache, task.id)
+  field.uploads = field.uploads or {}
+  field.uploads[window.upload_id] = true
+  if cache.mode == "menu" then menu.close(block) end
+  cache.mode, cache.composing, cache.formError = "detail", task.id, nil
+end
+
+function clipboard.attached(block, file)
+  local cache = block.cache
+  local field = draft(cache, file.task_id)
+  field.files = field.files or {}
+  field.files[file.id] = true
+  if cache.menu and cache.menu.uploadTarget == file.task_id then menu.close(block) end
+end
+
+function clipboard.pending(task, field)
+  local files = {}
+  if not field or field.editing then return files end
+  for _, file in ipairs(task.attachments or {}) do
+    if not file.comment_id and ((field.files and field.files[file.id]) or
+      (field.uploads and field.uploads[file.upload_id])) then
+      table.insert(files, file)
+    end
+  end
+  return files
 end
 
 local function upload(block, name, data)
@@ -16,6 +70,7 @@ local function upload(block, name, data)
   local result, err = api.file(block, task, {name = name, image = data})
   cache.formError = err
   if not result then return {ok = false, error = err} end
+  clipboard.attached(block, result)
   local notice = {task = task.id, name = name}
   cache.uploaded = notice
   block:after(5, function(b)

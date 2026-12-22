@@ -8,19 +8,20 @@ local model = {}
 -- Old snapshots only carried runs. New cards have an independent workflow.
 local states = {
   pending  = { lane = 1, key = "todo" },
-  failed   = { lane = 1, key = "failed" },
+  failed   = { lane = 4, key = "failed" },
   canceled = { lane = 1, key = "canceled" },
   queued   = { lane = 2, key = "queued" },
   running  = { lane = 2, key = "running" },
-  success  = { lane = 4, key = "done" },
+  success  = { lane = 5, key = "done" },
 }
 
-model.workflow = {
-  todo = { lane = 1, key = "todo" },
-  in_progress = { lane = 2, key = "in_progress" },
-  review = { lane = 3, key = "review" },
-  done = { lane = 4, key = "done" },
-}
+local defaults = {}
+model.workflow = {}
+for i, id in ipairs({"todo", "in_progress", "in_review", "blocked", "done", "backlog", "cancelled"}) do
+  defaults[i] = {id = id}
+  model.workflow[id] = {lane = i, key = id}
+end
+model.workflow.review = model.workflow.in_review
 
 function model.status(run)
   if not run then return states.pending end
@@ -89,22 +90,23 @@ local function placement(task, updates, runs)
     return model.workflow[task.column_id] or { key = "custom", lane = 1 }, task.column_id
   end
   local status = updates[1] and model.workflow[updates[1].state] or model.status(runs[1])
-  return status, ({ "todo", "in_progress", "review", "done" })[status.lane]
+  return status, defaults[status.lane].id
 end
 
 local inverse = { parent = "child", blocks = "blocked_by", related = "related" }
 
-local function connect(card, kind, other)
-  table.insert(card.edges, {kind = kind, card = other})
-  if other.task.archived then return end
+local function connect(card, kind, other, strict)
+  local pre = kind == "blocks" and card or other
+  local satisfied = pre.column == "done" or (not strict and pre.column == "in_review")
+  table.insert(card.edges, {kind = kind, card = other, strict = strict, satisfied = satisfied})
   if kind == "parent" then
     table.insert(card.children, other)
     if other.column == "done" then card.completed = card.completed + 1 end
   elseif kind == "child" then
     card.parent = other
-  elseif kind == "blocked_by" and other.column ~= "done" then
+  elseif kind == "blocked_by" and not satisfied then
     table.insert(card.waiting, other)
-  elseif kind == "blocks" and card.column ~= "done" then
+  elseif kind == "blocks" and not satisfied then
     table.insert(card.blocks, other)
   end
 end
@@ -116,7 +118,7 @@ local function orderChildren(parent)
   for _, child in ipairs(parent.children) do
     local incoming = 0
     for _, edge in ipairs(child.edges) do
-      if edge.kind == "blocked_by" and edge.card.parent == parent and not edge.card.task.archived then
+      if edge.kind == "blocked_by" and edge.card.parent == parent then
         incoming = incoming + 1
       end
     end
@@ -190,7 +192,7 @@ function model.load(cache, board)
         if message ~= "" then
           preview = message
           previewAt = update.created_at
-          previewKey = update.state == "review" and "result" or "updateLabel"
+          previewKey = (update.state == "in_review" or update.state == "review") and "result" or "updateLabel"
           table.insert(terms, message)
         end
       end
@@ -229,12 +231,25 @@ function model.load(cache, board)
   for _, edge in ipairs(board.relations or {}) do
     local source, target = cache.byID[edge.source], cache.byID[edge.target]
     if source and target and inverse[edge.kind] then
-      connect(source, edge.kind, target)
-      connect(target, inverse[edge.kind], source)
+      connect(source, edge.kind, target, edge.require_done)
+      connect(target, inverse[edge.kind], source, edge.require_done)
     end
   end
   for _, card in ipairs(cache.cards) do
     if #card.children > 1 then orderChildren(card) end
+    local ancestor = card.parent
+    while ancestor do
+      for _, edge in ipairs(ancestor.edges) do
+        if edge.kind == "blocked_by" and not edge.satisfied then
+          local duplicate = false
+          for _, pre in ipairs(card.waiting) do
+            if pre == edge.card then duplicate = true break end
+          end
+          if not duplicate then table.insert(card.waiting, edge.card) end
+        end
+      end
+      ancestor = ancestor.parent
+    end
   end
 end
 
@@ -256,7 +271,7 @@ function model.select(block, lane, row)
   panes.publish(block)
 end
 
-local defaults = { {id="todo"}, {id="in_progress"}, {id="review"}, {id="done"} }
+
 
 function model.columnName(t, column)
   if column.name and column.name ~= "" then return column.name end
@@ -310,14 +325,17 @@ function model.filter(block, searching)
     if board.id == state.board_id then cache.board = board end
   end
   if cache.board then state.board_id = cache.board.id end
-  cache.columns = cache.board and cache.board.columns or defaults
+  cache.columns = {}
+  for _, col in ipairs(cache.board and cache.board.columns or defaults) do
+    if state.show_done or col.id ~= "done" then table.insert(cache.columns, col) end
+  end
   cache.lanes, cache.positions = {}, {}
   for lane, column in ipairs(cache.columns) do
     cache.positions[column.id] = lane
     cache.lanes[lane] = {}
     cache.first[lane] = cache.first[lane] or 1
   end
-  cache.count = 0
+  cache.count, cache.done = 0, 0
   cache.drafts = {}
   for _, draft in ipairs(cache.allDrafts) do
     if projects.matches(draft, state.project) then table.insert(cache.drafts, draft) end
@@ -325,13 +343,16 @@ function model.filter(block, searching)
   local matchLane, matchRow
   for _, card in ipairs(cache.cards) do
     local lane = cache.positions[card.column]
-    if lane and (card.task.board_id or "default") == (state.board_id or "default")
+    if (card.task.board_id or "default") == (state.board_id or "default")
       and not card.task.archived and projects.matches(card.task, state.project)
       and (query == "" or card.search:find(query, 1, true)) then
-      table.insert(cache.lanes[lane], card)
       cache.count = cache.count + 1
-      if card.task.id == state.selected then
-        matchLane, matchRow = lane, #cache.lanes[lane]
+      if card.column == "done" then cache.done = cache.done + 1 end
+      if lane and (state.show_done or card.column ~= "cancelled") then
+        table.insert(cache.lanes[lane], card)
+        if card.task.id == state.selected then
+          matchLane, matchRow = lane, #cache.lanes[lane]
+        end
       end
     end
   end

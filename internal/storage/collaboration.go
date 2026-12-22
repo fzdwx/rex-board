@@ -11,21 +11,26 @@ import (
 )
 
 func (s *Store) ChangeTask(ctx context.Context, id string, a domain.Action) (domain.Task, error) {
+	if a.Action == "move" && a.ID == "review" {
+		a.ID = "in_review"
+	}
 	return s.mutate(ctx, id, a, func(tx *sql.Tx, t domain.Task) error {
 		switch a.Action {
 		case "edit":
 			return editTask(ctx, tx, t, a)
 		case "move":
+			if err := checkTransition(ctx, tx, id, t.ColumnID, a.ID); err != nil {
+				return err
+			}
 			return moveTask(ctx, tx, t, a)
 		case "archive", "restore":
 			archived := a.Action != "restore"
 			if t.Archived == archived {
 				return ErrConflict
 			}
-			_, err := tx.ExecContext(ctx, "UPDATE task_fields SET archived=? WHERE task_id=?", archived, id)
-			return err
+			return archiveTree(ctx, tx, id, archived)
 		case "return", "accept":
-			if t.ColumnID != "review" {
+			if t.ColumnID != "in_review" {
 				return ErrConflict
 			}
 			state := "done"
@@ -34,6 +39,9 @@ func (s *Store) ChangeTask(ctx context.Context, id string, a domain.Action) (dom
 					return ErrInput
 				}
 				state = "in_progress"
+			}
+			if err := checkTransition(ctx, tx, id, t.ColumnID, state); err != nil {
+				return err
 			}
 			return addUpdate(ctx, tx, id, domain.Update{State: state, Message: a.Value})
 		case "link", "unlink":
@@ -55,10 +63,11 @@ func (s *Store) ChangeTask(ctx context.Context, id string, a domain.Action) (dom
 		case "subtask":
 			return addSubtask(ctx, tx, t, a)
 		case "comment":
-			if strings.TrimSpace(a.Value) == "" {
+			if strings.TrimSpace(a.Value) == "" && len(a.Attachments) == 0 {
 				return ErrInput
 			}
-			return nil
+			_, err := tx.ExecContext(ctx, "UPDATE task_fields SET archived=0 WHERE task_id=?", id)
+			return err
 		case "edit_comment", "delete_comment":
 			query := "DELETE FROM activity WHERE task_id=? AND id=? AND kind='comment'"
 			args := []any{id, a.ID}
@@ -88,7 +97,8 @@ func (s *Store) mutate(ctx context.Context, id string, a domain.Action, apply fu
 	if err != nil {
 		return t, err
 	}
-	if t.Revision != a.Revision {
+	// Browser uploads append to the bound task even if another file just arrived.
+	if t.Revision != a.Revision && !(a.Action == "upload" && a.Revision == 0) {
 		return t, ErrConflict
 	}
 	if err = apply(tx, t); err != nil {
@@ -110,9 +120,29 @@ func (s *Store) mutate(ctx context.Context, id string, a domain.Action, apply fu
 	case "link", "unlink", "relate", "unrelate", "move":
 		text = strings.TrimSpace(a.Kind + " " + a.ID)
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO activity VALUES(?,?,?,?,?)", newID("event"), id, a.Action, text, now)
+	eventID := newID("event")
+	actor := activityActor(a)
+	_, err = tx.ExecContext(ctx, "INSERT INTO activity(id,task_id,kind,body,created_at,actor,session_id) VALUES(?,?,?,?,?,?,NULLIF(?,''))", eventID, id, a.Action, text, now, actor, a.SessionID)
 	if err != nil {
-		return t, err
+		return t, constraint(err)
+	}
+	if a.Action == "comment" {
+		for _, key := range a.Attachments {
+			var saved string
+			err = tx.QueryRowContext(ctx, "UPDATE attachments SET comment_id=? WHERE task_id=? AND id=? AND comment_id IS NULL RETURNING id", eventID, id, key).Scan(&saved)
+			if err == sql.ErrNoRows {
+				return t, ErrConflict
+			}
+			if err != nil {
+				return t, err
+			}
+		}
+	}
+	switch a.Action {
+	case "move", "accept", "return", "relate", "unrelate", "subtask":
+		if err = reconcile(ctx, tx, a.Action == "relate" || a.Action == "subtask"); err != nil {
+			return t, err
+		}
 	}
 	t, err = readTask(tx.QueryRowContext(ctx, taskQuery+" WHERE t.id=?", id))
 	if err != nil {
@@ -121,9 +151,19 @@ func (s *Store) mutate(ctx context.Context, id string, a domain.Action, apply fu
 	return t, tx.Commit()
 }
 
+func activityActor(a domain.Action) string {
+	if a.SessionID != "" {
+		return "agent"
+	}
+	if a.Actor == "user" {
+		return "user"
+	}
+	return "api"
+}
+
 func addSubtask(ctx context.Context, tx *sql.Tx, parent domain.Task, a domain.Action) error {
 	child := domain.Task{
-		Fields:  domain.Fields{BoardID: parent.BoardID},
+		Fields:  domain.Fields{BoardID: parent.BoardID, ColumnID: a.ColumnID},
 		Project: parent.Project,
 		Title:   strings.TrimSpace(a.Value),
 	}
@@ -137,11 +177,11 @@ func addSubtask(ctx context.Context, tx *sql.Tx, parent domain.Task, a domain.Ac
 	if err != nil {
 		return err
 	}
-	if err := relation(ctx, tx, parent.ID, domain.Action{Action: "relate", Kind: "parent", ID: child.ID}); err != nil {
+	if err := relation(ctx, tx, parent.ID, domain.Action{Action: "relate", Kind: "parent", ID: child.ID, Actor: a.Actor, SessionID: a.SessionID}); err != nil {
 		return err
 	}
 	if a.ID != "" {
-		return relation(ctx, tx, child.ID, domain.Action{Action: "relate", Kind: "blocked_by", ID: a.ID})
+		return relation(ctx, tx, child.ID, domain.Action{Action: "relate", Kind: "blocked_by", ID: a.ID, RequireDone: a.RequireDone, Actor: a.Actor, SessionID: a.SessionID})
 	}
 	return nil
 }
@@ -172,19 +212,16 @@ func relation(ctx context.Context, tx *sql.Tx, id string, a domain.Action) error
 			return err
 		}
 	} else {
-		if kind != "related" {
-			var loop bool
-			err := tx.QueryRowContext(ctx, `WITH RECURSIVE path(id) AS (
- SELECT ? UNION SELECT r.target FROM relations r JOIN path p ON p.id=r.source WHERE r.kind=?
- ) SELECT EXISTS(SELECT 1 FROM path WHERE id=?)`, target, kind, source).Scan(&loop)
-			if err != nil {
+		if kind == "blocks" {
+			var cancelled bool
+			if err := tx.QueryRowContext(ctx, `SELECT column_id='cancelled' FROM task_fields WHERE task_id=?`, source).Scan(&cancelled); err != nil {
 				return err
 			}
-			if loop {
+			if cancelled {
 				return ErrConflict
 			}
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO relations VALUES(?,?,?)", source, target, kind); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO relations(source,target,kind,require_done) VALUES(?,?,?,?)", source, target, kind, kind == "blocks" && a.RequireDone); err != nil {
 			return err
 		}
 	}
@@ -192,7 +229,7 @@ func relation(ctx context.Context, tx *sql.Tx, id string, a domain.Action) error
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO activity VALUES(?,?,?,?,?)", newID("event"), a.ID, a.Action, kind+" "+id, nowStamp())
+	_, err = tx.ExecContext(ctx, "INSERT INTO activity(id,task_id,kind,body,created_at,actor,session_id) VALUES(?,?,?,?,?,?,NULLIF(?,''))", newID("event"), a.ID, a.Action, kind+" "+id, nowStamp(), activityActor(a), a.SessionID)
 	return err
 }
 
@@ -233,21 +270,21 @@ func (s Reader) Details(ctx context.Context) (Details, error) {
 			d.Links[id] = append(d.Links[id], link)
 			return err
 		}},
-		{"SELECT source,target,kind FROM relations", func(rows *sql.Rows) error {
+		{"SELECT source,target,kind,require_done FROM relations", func(rows *sql.Rows) error {
 			var item domain.Relation
-			err := rows.Scan(&item.Source, &item.Target, &item.Kind)
+			err := rows.Scan(&item.Source, &item.Target, &item.Kind, &item.RequireDone)
 			d.Relations = append(d.Relations, item)
 			return err
 		}},
-		{"SELECT id,task_id,kind,body,created_at FROM activity ORDER BY rowid DESC", func(rows *sql.Rows) error {
+		{"SELECT id,task_id,kind,body,created_at,actor,COALESCE(session_id,'') FROM activity ORDER BY rowid DESC", func(rows *sql.Rows) error {
 			var item domain.Activity
-			err := rows.Scan(&item.ID, &item.TaskID, &item.Kind, &item.Text, &item.CreatedAt)
+			err := rows.Scan(&item.ID, &item.TaskID, &item.Kind, &item.Text, &item.CreatedAt, &item.Actor, &item.SessionID)
 			d.Activity = append(d.Activity, item)
 			return err
 		}},
-		{"SELECT id,task_id,name,size,sha256,created_at FROM attachments ORDER BY rowid DESC", func(rows *sql.Rows) error {
+		{"SELECT id,task_id,name,size,sha256,created_at,COALESCE(comment_id,''),upload_id FROM attachments ORDER BY rowid DESC", func(rows *sql.Rows) error {
 			var item domain.Attachment
-			err := rows.Scan(&item.ID, &item.TaskID, &item.Name, &item.Size, &item.SHA256, &item.CreatedAt)
+			err := rows.Scan(&item.ID, &item.TaskID, &item.Name, &item.Size, &item.SHA256, &item.CreatedAt, &item.CommentID, &item.UploadID)
 			d.Attachments = append(d.Attachments, item)
 			return err
 		}},

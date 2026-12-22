@@ -179,6 +179,9 @@ func (store *Store) UpdateTask(ctx context.Context, id string, u domain.Update) 
 		return err
 	}
 	defer tx.Rollback()
+	if u.State == "review" {
+		u.State = "in_review"
+	}
 	var last domain.Update
 	err = tx.QueryRowContext(ctx, `SELECT f.column_id,COALESCE(u.message,''),COALESCE(u.session_id,'')
         FROM tasks t JOIN task_fields f ON f.task_id=t.id LEFT JOIN task_updates u ON u.task_id=t.id
@@ -190,24 +193,30 @@ func (store *Store) UpdateTask(ctx context.Context, id string, u domain.Update) 
 		return nil
 	}
 	switch u.State {
-	case "in_progress", "review":
-		if u.SessionID == "" || (u.State == "review" && strings.TrimSpace(u.Message) == "") {
+	case "in_progress", "in_review", "blocked":
+		if u.SessionID == "" || (u.State == "in_review" && strings.TrimSpace(u.Message) == "") {
 			return ErrInput
 		}
-		if last.State == "done" {
+		if last.State == "done" || last.State == "cancelled" {
 			return ErrConflict
 		}
 		if err := checkSession(ctx, tx, u.SessionID); err != nil {
 			return err
 		}
 	case "done":
-		if last.State != "review" || u.SessionID != "" {
+		if last.State != "in_review" || u.SessionID != "" {
 			return ErrConflict
 		}
 	default:
 		return ErrInput
 	}
+	if err = checkTransition(ctx, tx, id, last.State, u.State); err != nil {
+		return err
+	}
 	if err = addUpdate(ctx, tx, id, u); err != nil {
+		return err
+	}
+	if err = reconcile(ctx, tx, false); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -77,6 +77,7 @@ func (server *Server) createRuntime(response http.ResponseWriter, request *http.
 }
 
 type taskInput struct {
+	ColumnID    string `json:"column_id"`
 	BoardID     string `json:"board_id"`
 	Project     string `json:"project"`
 	Title       string `json:"title"`
@@ -92,7 +93,7 @@ func (server *Server) createTask(response http.ResponseWriter, request *http.Req
 		writeError(response, http.StatusBadRequest, "title is required")
 		return
 	}
-	task, err := server.Store.CreateTask(request.Context(), domain.Task{Fields: domain.Fields{BoardID: input.BoardID}, Title: input.Title, Description: input.Description, Project: input.Project})
+	task, err := server.Store.CreateTask(request.Context(), domain.Task{Fields: domain.Fields{BoardID: input.BoardID, ColumnID: input.ColumnID}, Title: input.Title, Description: input.Description, Project: input.Project})
 	if err != nil {
 		trackingResponse(response, nil, err)
 		return
@@ -313,16 +314,12 @@ func (server *Server) createRun(response http.ResponseWriter, request *http.Requ
 			runtime.Workspace = session.Workspace
 		}
 	}
-	run, err := server.Store.CreateRun(request.Context(), domain.TaskRun{TaskID: request.PathValue("taskID"), RuntimeID: runtime.ID, SessionID: input.SessionID, Prompt: input.Prompt})
+	started := time.Now().UTC()
+	run, err := server.Store.CreateRun(request.Context(), domain.TaskRun{StartedAt: &started, Status: domain.RunStatusRunning, TaskID: request.PathValue("taskID"), RuntimeID: runtime.ID, SessionID: input.SessionID, Prompt: input.Prompt})
 	if err != nil {
-		writeError(response, http.StatusInternalServerError, err.Error())
+		trackingResponse(response, nil, err)
 		return
 	}
-	if err := server.Store.StartRun(request.Context(), run.ID, time.Now().UTC()); err != nil {
-		writeError(response, http.StatusInternalServerError, err.Error())
-		return
-	}
-	run.Status = domain.RunStatusRunning
 	server.startRun(run, runtime, existingSession)
 	writeJSON(response, http.StatusAccepted, run)
 }
@@ -335,7 +332,30 @@ func (server *Server) startRun(run domain.TaskRun, runtime domain.AgentRuntime, 
 	}
 	server.activeRuns[run.ID] = cancel
 	server.mu.Unlock()
+	server.stopFinishedRuns()
 	go server.executeRun(ctx, run, runtime, existingSession)
+}
+
+// Only the daemon owns these processes. An attached Rex terminal has no
+// entry in activeRuns, even when it reports progress on the same task.
+func (server *Server) stopFinishedRuns() {
+	server.mu.Lock()
+	ids := make([]string, 0, len(server.activeRuns))
+	for id := range server.activeRuns {
+		ids = append(ids, id)
+	}
+	server.mu.Unlock()
+	for _, id := range ids {
+		run, err := server.Store.GetRun(context.Background(), id)
+		if err == nil && run.Status == domain.RunStatusCanceled {
+			server.mu.Lock()
+			cancel := server.activeRuns[id]
+			server.mu.Unlock()
+			if cancel != nil {
+				cancel()
+			}
+		}
+	}
 }
 
 func (server *Server) executeRun(ctx context.Context, run domain.TaskRun, runtime domain.AgentRuntime, existingSession *domain.RuntimeSession) {

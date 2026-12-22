@@ -13,7 +13,7 @@ Send JSON with `Content-Type: application/json`. A session can submit multiple t
 | `/api/tracking/context` | Send `provider` (`codex` or `agy`) and `provider_session_id`. Optionally specify `runtime_id`, `host` and `workspace`. Use the returned `session_id` in subsequent requests. |
 | `/api/tracking/intake` | Send `session_id`, `request_id`, `title` and an optional `description`. Add `"draft": true` to submit a draft. Retry with the same request key and content within the same session to retrieve the original record. |
 | `/api/tracking/drafts/{id}` | Set `state` to `created` to create the task or `discarded` to dismiss the draft. |
-| `/api/tasks/{taskID}/updates` | Send `session_id`, `state` (`in_progress` or `review`) and `message`. Include a result for review. The user can accept the task in Rex. |
+| `/api/tasks/{taskID}/updates` | Send `session_id`, `state` (`in_progress`, `blocked` or `in_review`) and `message`. Include a result for review. Legacy `review` input maps to `in_review`. |
 
 Fetch the full board, including tasks, drafts, runtimes and sessions.
 
@@ -33,17 +33,20 @@ Send `{"project":"Mobile"}` to `POST /api/tasks/{taskID}/project` to move a task
 
 Read `GET /api/boards` or create a board with `POST /api/boards` and `{"value":"Release"}`. Send `board_id` when creating a task through `POST /api/tasks`. Agent intake and confirmed drafts start on `default`. Filter `GET /api/board` or `GET /api/tasks` by `board_id`. Use `archived=true` for archived tasks alone or `archived=all` for both.
 
-Read `GET /api/tasks/{taskID}` for a single card, including updates, runs, links, relationships, activity and attachments. For actions, send the current task or board `revision`. On HTTP 409, read the latest data and resolve conflicts before resubmitting. Invalid relationships and attempts to remove occupied columns can also return 409.
+Read `GET /api/tasks/{taskID}` for updates, runs, links, relationships, activity and attachments. Send the latest `revision` for actions. Stale revisions, cycles and manual parent transitions return 409.
+
+Columns follow `todo, in_progress, in_review, blocked, done, backlog, cancelled`. Create tasks and subtasks with `column_id` set to `todo` or `backlog`. Dependencies allow review by default. Send `require_done: true` to require completion. Parents follow their children. Cancelling a parent recursively cancels unfinished descendants.
 
 | POST endpoint | JSON fields |
 | --- | --- |
-| `/api/boards/{boardID}/actions` | `action` is `rename` or `add` with a name in `value`, `column` with column `id` and new `value`, `move` with `id` and optional `before`, or `remove` with the ID of an empty custom column. |
+| `/api/boards/{boardID}/actions` | Use `rename` with the new board name in `value`. |
+| `/api/tasks/{taskID}/upload-window` | Send `locale` for a temporary task-specific upload `url` and `upload_id`. |
 | `/api/tasks/{taskID}/actions` | `edit` accepts any of `title`, `description`, `priority` (P0–P3), `labels` (string), `project`, `due` (YYYY-MM-DD). Omit fields to keep them. Use an empty string to clear optional fields. |
 | Same task endpoint | `move` takes the column `id`, optional destination board ID in `value`, and optional task ID in `before`. Omitting `before` appends the card. `archive` and `restore` preserve history. |
 | Same task endpoint | `link` requires a session record `id` and `kind` of `origin`, `executor`, `reviewer` or `related`. `unlink` takes its `id`. |
-| Same task endpoint | `subtask` takes a title in `value`, optional `description` and an optional prerequisite task’s internal `id`. Creates a to-do on the parent’s board and project and links the tasks in one transaction. Returns the updated parent. |
-| Same task endpoint | `relate` and `unrelate` take the other task’s `id`. The subject is the current task. Use `parent`, `child`, `blocks`, `blocked_by` or `related` for `kind`. A card can have one parent. Blocking is advisory. |
-| Same task endpoint | `comment` and `edit_comment` use `value` for text. Edits and `delete_comment` require the comment activity `id`. Use `return` with feedback in `value` or `accept` on a task in review. |
+| Same task endpoint | `subtask` takes a title in `value`, optional `description` and an optional prerequisite task’s internal `id`. Creates a task on the parent’s board and project and links the tasks in one transaction. Returns the updated parent. |
+| Same task endpoint | `relate` and `unrelate` take the other task’s `id`. The subject is the current task. Use `parent`, `child`, `blocks`, `blocked_by` or `related` for `kind`. A card can have one parent. Unmet dependencies prevent board-launched runs. Manual progress can still be recorded. |
+| Same task endpoint | `comment` accepts `value` and an optional array of file IDs in `attachments`. Identify an agent with `session_id`. The UI sends `actor: "user"`. Edit and delete require the comment activity `id`. Use `return` with feedback in `value` or `accept` during review. |
 | `/api/sessions/{sessionID}/block` | Send `{"block_id":"block:UUID"}` to register a terminal. `POST /api/tracking/context` also accepts `block_id`. |
 
 Upload raw bytes to `POST /api/tasks/{taskID}/attachments?revision=N&name=FILE` with the file name URL-encoded. Send `Content-Transfer-Encoding: base64` for a base64 body. Maximum decoded size is 32 MiB. Read bytes with `GET /api/tasks/{taskID}/attachments/{fileID}`. To remove a file, POST `{"revision":N}` to the same path with `/delete` appended.

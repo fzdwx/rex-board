@@ -16,6 +16,28 @@ import (
 const MaxUpload = 32 << 20
 
 func (s *Store) Upload(ctx context.Context, id string, revision int64, name string, body io.Reader) (domain.Attachment, error) {
+	return s.UploadAs(ctx, id, revision, name, body, "api")
+}
+
+func (s *Store) UploadAs(ctx context.Context, id string, revision int64, name string, body io.Reader, actor string) (domain.Attachment, error) {
+	if revision < 1 {
+		return domain.Attachment{}, ErrInput
+	}
+	return s.upload(ctx, id, revision, name, body, "", actor)
+}
+
+func (s *Store) UploadFromBrowser(ctx context.Context, id, name, uploadID string, body io.Reader) (domain.Attachment, error) {
+	if uploadID == "" {
+		return domain.Attachment{}, ErrInput
+	}
+	return s.upload(ctx, id, 0, name, body, uploadID, "user")
+}
+
+func (s *Store) UploadTarget(ctx context.Context, id string) (domain.Task, error) {
+	return readTask(s.database.QueryRowContext(ctx, taskQuery+" WHERE t.id=?", id))
+}
+
+func (s *Store) upload(ctx context.Context, id string, revision int64, name string, body io.Reader, uploadID, actor string) (domain.Attachment, error) {
 	var file domain.Attachment
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 255 || strings.ContainsAny(name, "/\\\r\n\x00") || name == "." || name == ".." {
@@ -44,13 +66,14 @@ func (s *Store) Upload(ctx context.Context, id string, revision int64, name stri
 	if size > MaxUpload {
 		return file, ErrInput
 	}
-	file = domain.Attachment{ID: newID("attachment"), TaskID: id, Name: name, Size: size, SHA256: hex.EncodeToString(hash.Sum(nil)), CreatedAt: nowStamp()}
+	file = domain.Attachment{UploadID: uploadID, ID: newID("attachment"), TaskID: id, Name: name, Size: size, SHA256: hex.EncodeToString(hash.Sum(nil)), CreatedAt: nowStamp()}
 	path := filepath.Join(s.attachmentDir, file.ID)
 	if err = os.Rename(tmp.Name(), path); err != nil {
 		return file, err
 	}
-	_, err = s.mutate(ctx, id, domain.Action{Action: "upload", Value: name, Revision: revision}, func(tx *sql.Tx, t domain.Task) error {
-		_, err := tx.ExecContext(ctx, "INSERT INTO attachments VALUES(?,?,?,?,?,?)", file.ID, id, name, size, file.SHA256, file.CreatedAt)
+	action := domain.Action{Action: "upload", Value: name, Revision: revision, Actor: actor}
+	_, err = s.mutate(ctx, id, action, func(tx *sql.Tx, t domain.Task) error {
+		_, err := tx.ExecContext(ctx, "INSERT INTO attachments(id,task_id,name,size,sha256,created_at,upload_id) VALUES(?,?,?,?,?,?,?)", file.ID, id, name, size, file.SHA256, file.CreatedAt, uploadID)
 		return err
 	})
 	if err != nil {

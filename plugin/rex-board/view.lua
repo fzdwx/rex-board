@@ -54,10 +54,16 @@ local function header(s, x, w, height)
 
   local projectW = projects.trigger(s, projectX, y, searchX - projectX - 1)
   local start = projectX + projectW + 3
-  local done, total = #cache.lanes[cache.positions.done], cache.count
+  local done, total = cache.done, cache.count
   local progress = string.format(s.t.progress, done, total)
   local available = searchX - start - 2
   if cache.synced and available >= width(progress) then
+    local toggle = "Y " .. (s.state.show_done and s.t.hideDone or s.t.showDone)
+    local buttonW = width(toggle) + 2
+    if available >= width(progress) + buttonW + 2 then
+      s:button(searchX - buttonW - 2, y, buttonW, 1, toggle, c.accent, c.tint, "y")
+      available = available - buttonW - 2
+    end
     local size = math.min(12, available - width(progress) - 2)
     if size >= 5 then
       local bar = math.floor(size * done / math.max(total, 1))
@@ -66,6 +72,7 @@ local function header(s, x, w, height)
       start = start + size + 2
     end
     s:write(start, y, progress, c.body, c.paper)
+    s:hit(start, y, width(progress), 1, "y")
   end
   return projectX
 end
@@ -141,7 +148,7 @@ local function scene(s, drawer)
   end
   s:fill(1, 1, s.width, s.height, c.canvas)
   local margin = s.width >= 120 and 3 or 1
-  local w = math.min(186, s.width - margin * 2)
+  local w = s.width - margin * 2
   local x = math.floor((s.width - w) / 2) + 1
   local head = s.height >= 16 and 3 or 1
   local gap = s.height >= 16 and 1 or 0

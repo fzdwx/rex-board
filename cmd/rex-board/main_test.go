@@ -56,8 +56,14 @@ func TestAgentTracking(t *testing.T) {
 	}
 	task := call("track", "item1", "实现搜索")["task_id"].(string)
 	check("task_id", task, "track", "item1", "实现搜索")
+	check("state", "blocked", "blocked", task, "等待权限")
+	call("comment", task, "权限已恢复")
+	comment := call("show", task)["activity"].([]any)[0].(map[string]any)
+	if comment["session_id"] != ctx["session_id"] || comment["actor"] != "agent" {
+		t.Fatal(comment)
+	}
 	check("state", "in_progress", "progress", task, "开始")
-	check("state", "review", "review", task, "完成")
+	check("state", "in_review", "review", task, "完成")
 	check("state", "done", "accept", task)
 	if _, err := run([]string{"progress", task, "late update"}); err == nil {
 		t.Fatal("accepted task reopened")
@@ -79,7 +85,7 @@ func TestAgentTracking(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	check("state", "review", "review", manual.ID, "Agy 完成")
+	check("state", "in_review", "review", manual.ID, "Agy 完成")
 	check("state", "in_progress", "--provider", "codex", "--thread", "thread-1", "progress", manual.ID, "Codex 继续")
 	list, err := run([]string{"list"})
 	if err != nil || len(list.([]map[string]string)) != 2 {

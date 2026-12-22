@@ -290,13 +290,13 @@ func renderStatus(status string) string {
 	symbol := "●"
 	style := ansiYellow
 	switch strings.ToLower(status) {
-	case "running":
+	case "running", "in_progress":
 		style = ansiCyan
-	case "success":
+	case "success", "done":
 		style = ansiGreen
-	case "failed":
+	case "failed", "blocked":
 		style = ansiRed
-	case "canceled":
+	case "canceled", "cancelled":
 		style = ansiMagenta
 	case "queued", "pending":
 		style = ansiYellow
@@ -323,10 +323,10 @@ func colorRed(value string) string {
 func latestRunDetails(task map[string]any, runtimes, sessions []any) (string, string, string) {
 	runs := asSlice(task["runs"])
 	if len(runs) == 0 {
-		return "pending", "unassigned", ""
+		return stringValue(task["column_id"], "pending"), "unassigned", ""
 	}
 	run, _ := runs[0].(map[string]any)
-	status := stringValue(run["status"], "queued")
+	status := firstValue(task["column_id"], run["status"], "queued")
 	runtimeID := stringValue(run["runtime_id"], "")
 	runtimeName := runtimeID
 	for _, rawRuntime := range runtimes {

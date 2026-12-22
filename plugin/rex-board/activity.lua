@@ -3,6 +3,8 @@ local model = require("rex-board.model")
 local function describe(cache, t, event)
   local kind, body = event.kind, event.text or ""
   local label = t[kind]
+  if kind == "upload" then return t.uploaded, body end
+  if kind == "status" then return t[body] end
   if kind == "return" then return t.feedback, body end
   if kind == "accept" then return t.acceptEvent end
   if kind == "relate" or kind == "unrelate" then
@@ -16,8 +18,8 @@ local function describe(cache, t, event)
     return label
   end
   if kind == "move" then
-    local index = cache.positions[body]
-    if index then label = label .. " · " .. model.columnName(t, cache.columns[index]) end
+    local state = model.workflow[body]
+    if state then label = label .. " · " .. t[state.key] end
     return label
   end
   return label, body
@@ -28,11 +30,26 @@ local function decisionKey(at, state, message)
   return at:sub(1, 19) .. state .. (message or "")
 end
 
+local function author(cache, t, id, actor)
+  local session = cache.sessions[id]
+  if session then
+    local runtime = cache.runtimes[session.runtime_id]
+    return (model.providerName(runtime) or "Agent") .. " · " .. session.provider_session_id:sub(1, 8)
+  end
+  if actor == "user" then return t.actorUser end
+  if actor == "system" then return t.actorSystem end
+  if actor == "api" then return t.actorAPI end
+  return t.actorUnknown
+end
+
 return function(cache, card, t)
   local events, decisions = {}, {}
   for _, event in ipairs(card.task.activity or {}) do
     local label, body = describe(cache, t, event)
-    if label then table.insert(events, {at = event.created_at, label = label, body = body}) end
+    if label then
+      label = label .. " · " .. author(cache, t, event.session_id, event.actor)
+      table.insert(events, {at = event.created_at, label = label, body = body, id = event.id})
+    end
     if event.kind == "accept" or event.kind == "return" then
       local state = event.kind == "accept" and "done" or "in_progress"
       decisions[decisionKey(event.created_at, state, event.text)] = true
@@ -43,7 +60,7 @@ return function(cache, card, t)
     local key = decisionKey(update.created_at, update.state, update.message)
     if session or not decisions[key] then
       local label = t[update.state] or t.updateLabel
-      if session then label = label .. " · " .. model.sessionName(cache, session) end
+      label = label .. " · " .. author(cache, t, update.session_id, "api")
       table.insert(events, {at = update.created_at, label = label, body = update.message})
     end
   end

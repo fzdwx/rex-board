@@ -116,6 +116,17 @@ require("rex-board.shortcuts").register({api_url = %q, locale = "en"})`, api.URL
 	screen("No tasks to do")
 	screen("In progress")
 	screen("In review")
+	keys("y")
+	resize(210, 45)
+	screen("Blocked")
+	screen("Backlog")
+	screen("Cancelled")
+	keys("b")
+	screen("Rename board")
+	if strings.Contains(rex(append([]string{"capture", "--trim"}, target...)...), "Add column") {
+		t.Fatal("editable columns")
+	}
+	keys("esc", "y")
 	resize(34, 10)
 	screen("Doing")
 	screen("Review")
@@ -124,6 +135,7 @@ require("rex-board.shortcuts").register({api_url = %q, locale = "en"})`, api.URL
 	screen("Description (optional)")
 	keys("esc")
 	target = chinese
+	keys("y")
 	keys("m")
 	screen("暂无待办任务")
 	keys("n", "enter")
@@ -295,7 +307,7 @@ require("rex-board.shortcuts").register({api_url = %q, locale = "en"})`, api.URL
 	click(33, 1)
 	screen("2 / 4 done")
 	// The project label on the first To do card applies the same filter.
-	click(27, 9)
+	click(21, 9)
 	screen("0 / 1 done")
 	click(33, 1)
 	screen("2 / 4 done")
@@ -401,7 +413,7 @@ require("rex-board.shortcuts").register({api_url = %q, locale = "en"})`, api.URL
 	submit("Please revise")
 	screen("Please revise")
 	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
-	keys("f", "enter")
+	keys("f", "down", "enter")
 	paste := fmt.Sprintf(`{"block_id":%q,"event":{"type":"paste","payload":{"text":"data:image/png;base64,%s"}}}`, target[3], png)
 	rex("api", "call", "-s", target[1], "block.event", paste)
 	screen("clipboard.png")
@@ -409,16 +421,24 @@ require("rex-board.shortcuts").register({api_url = %q, locale = "en"})`, api.URL
 	screen("2 / 7 done")
 	keys("f")
 	screen("clipboard.png")
-	keys("down", "enter", "enter")
+	keys("down", "down", "enter", "enter")
 	screen("Download to a new path")
 	dest := filepath.Join(dir, "saved image.png")
 	submit(dest)
-	screen("2 / 7 done")
+	// The board behind the modal already contains the progress counter.
+	// Wait for the atomic download to be published after the submit event.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(dest); err == nil || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	data, err := os.ReadFile(dest)
 	if err != nil || base64.StdEncoding.EncodeToString(data) != png {
-		t.Fatalf("download: %v (%d bytes)", err, len(data))
+		t.Fatalf("download: %v (%d bytes)\n%s", err, len(data), rex(append([]string{"capture", "--trim"}, target...)...))
 	}
-	keys("f", "down", "enter", "enter")
+	keys("f", "down", "down", "enter", "enter")
 	screen("Download to a new path")
 	submit(dest)
 	screen("Check file path or size")

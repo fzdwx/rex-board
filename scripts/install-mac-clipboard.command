@@ -43,6 +43,7 @@ function run(argv) {
   const board = $.NSPasteboard.generalPasteboard
   const items = board.pasteboardItems
   const paths = []
+  if (!items || !items.count) return "{}"
   for (let i = 0; i < items.count; i++) {
     const item = items.objectAtIndex(i)
     const url = ObjC.unwrap(item.stringForType("public.file-url"))
@@ -69,7 +70,7 @@ function run(argv) {
 ]=]
 
 local prepare = [=[
-set -eu
+set -euo pipefail
 source_path=$1
 temp_dir=$2
 if [[ -d "$source_path" ]]; then
@@ -83,7 +84,7 @@ else
 fi
 size=$(/usr/bin/stat -f %z "$source_path")
 (( size <= 33554432 )) || exit 1
-/usr/bin/base64 -i "$source_path" -o "$temp_dir/content"
+/usr/bin/base64 -i "$source_path" | /usr/bin/tr -d '\r\n' > "$temp_dir/content"
 echo "$size"
 ]=]
 

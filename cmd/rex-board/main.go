@@ -24,7 +24,7 @@ const usage = `rex-board [--provider codex|agy] [--runtime ID] [--thread ID] [--
   draft KEY TITLE [DESCRIPTION]   submit a draft for confirmation
   track KEY TITLE [DESCRIPTION]   reuse the current run's task or create a task
   confirm|discard DRAFT_ID
-  progress|review TASK_ID MESSAGE
+  progress|review|blocked|comment TASK_ID MESSAGE
   accept TASK_ID
   show TASK_ID                    full task, feedback and history
   action TASK_ID JSON              submit a revision-checked task action
@@ -174,7 +174,7 @@ func run(args []string) (any, error) {
 		if len(args) != 1 {
 			return nil, errors.New(usage)
 		}
-	case "progress", "review":
+	case "progress", "review", "blocked", "comment":
 		if len(args) != 3 {
 			return nil, errors.New(usage)
 		}
@@ -246,10 +246,21 @@ func run(args []string) (any, error) {
 			input.Project = *project
 		}
 		return post("/api/tracking/intake", input)
-	case "progress", "review":
+	case "progress", "review", "blocked", "comment":
+		if op == "comment" {
+			path := "/api/tasks/" + url.PathEscape(args[1])
+			var task domain.Task
+			if err := c.request(path, nil, &task); err != nil {
+				return nil, err
+			}
+			return post(path+"/actions", domain.Action{Action: "comment", Revision: task.Revision, SessionID: session.SessionID, Value: args[2]})
+		}
 		state := "in_progress"
+		if op == "blocked" {
+			state = "blocked"
+		}
 		if op == "review" {
-			state = "review"
+			state = "in_review"
 		}
 		return post("/api/tasks/"+url.PathEscape(args[1])+"/updates", domain.Update{SessionID: session.SessionID, State: state, Message: args[2]})
 	}

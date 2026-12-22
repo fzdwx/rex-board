@@ -49,7 +49,14 @@ func (s *Server) trackingRoutes(mux *http.ServeMux) {
 		if !decodeJSON(w, r, &u) {
 			return
 		}
-		trackingResponse(w, u, s.Store.UpdateTask(r.Context(), r.PathValue("taskID"), u))
+		if u.State == "review" {
+			u.State = "in_review"
+		}
+		err := s.Store.UpdateTask(r.Context(), r.PathValue("taskID"), u)
+		if err == nil {
+			s.stopFinishedRuns()
+		}
+		trackingResponse(w, u, err)
 	})
 }
 

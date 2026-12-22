@@ -36,6 +36,15 @@ local function newTask(s)
     end
     y = y + inputH + 1 + gap
   end
+  local right = x + inputW
+  for _, id in ipairs({"backlog", "todo"}) do
+    local active = cache.initialStatus == id
+    local size = rex.text.width(s.t[id]) + 2
+    right = right - size
+    s:button(right, y, size, 1, s.t[id], active and c.onButton or c.body, active and c.button or c.input, "initialStatus", id)
+    right = right - 1
+  end
+  if right - x >= 15 then s:write(right - 7, y, "Ctrl T", c.muted, c.paper) end
   field("title", s.t.title, cache.title)
   field("description", s.t.description, cache.description)
   field("project", s.t.projectField, cache.project)

@@ -138,12 +138,12 @@ local function openSession(block, t, task, change, navigate, finish, id, sidebar
   menu.open(block, sidebar and t.sessionTasks or t.openSession, rows)
 end
 
-local function choose(block, t, task, change, kind)
+local function choose(block, t, task, change, kind, strict)
   local choices = {}
   for _, card in ipairs(block.cache.cards) do
-    if card.task.id ~= task.id and not card.task.archived and (kind ~= "parent" or not card.parent) then
+    if (kind ~= "blocked_by" or card.column ~= "cancelled") and card.task.id ~= task.id and not card.task.archived and (kind ~= "parent" or not card.parent) then
       table.insert(choices, {label = card.ref .. "  " .. card.title, run = function()
-        return change({action = "relate", kind = kind, id = card.task.id})
+        return change({action = "relate", kind = kind, id = card.task.id, require_done = strict})
       end})
     end
   end
@@ -180,9 +180,12 @@ local function relations(block, t, task, change, navigate)
       choose(block, t, task, change, kind)
     end})
   end
+  table.insert(rows, {label = "＋ " .. t.strict, run = function()
+    choose(block, t, task, change, "blocked_by", true)
+  end})
   for _, edge in ipairs(block.cache.selected.edges) do
     local card = edge.card
-    local label = t[edge.kind] .. " · " .. card.ref .. "  " .. card.title
+    local label = t[edge.kind] .. (edge.strict and " ✓" or "") .. " · " .. card.ref .. "  " .. card.title
     table.insert(rows, {label = label, run = function()
       menu.open(block, label, {
         {label = t.details, run = function() return navigate(card.task.id) end},
@@ -219,10 +222,13 @@ local function comments(block, t, task, change)
   menu.open(block, t.manageComments, rows)
 end
 
+local clipboard = require("rex-board.clipboard")
+
 local function files(block, t, task, finish)
   local function submit(file)
     local result, err = api.file(block, task, file)
     if not result then return err end
+    if not file.id then clipboard.attached(block, result) end
     finish()
   end
   local function upload()
@@ -244,9 +250,13 @@ local function files(block, t, task, finish)
       end}})
     end
     menu.form(block, t.upload, {{key = "path", label = t.filePath}}, prepare)
+    block.cache.menu.uploadTarget = task.id
     block.cache.menu.pasteImage = function(image) return prepare({path = image}) end
   end
-  local rows = {{label = "＋ " .. t.upload, run = upload}}
+  local rows = {
+    {label = "＋ " .. t.localFiles, run = function() return clipboard.pick(block) end},
+    {label = "＋ " .. t.upload, run = upload},
+  }
   for _, file in ipairs(task.attachments or {}) do
     table.insert(rows, {label = file.name .. "  ·  " .. file.size .. " B", run = function()
       menu.open(block, file.name, {
@@ -265,6 +275,7 @@ local function files(block, t, task, finish)
     end})
   end
   menu.open(block, t.files, rows)
+  block.cache.menu.uploadTarget = task.id
 end
 
 function collaboration.actions(block, t, task, add, change, finish, navigate)
@@ -288,7 +299,7 @@ function collaboration.actions(block, t, task, add, change, finish, navigate)
   add("g", "relations", function() relations(block, t, task, change, navigate) end)
   add("o", "manageComments", function() comments(block, t, task, change) end)
   add("f", "files", function() files(block, t, task, finish) end)
-  if task.column_id == "review" then
+  if task.column_id == "in_review" and #block.cache.selected.children == 0 then
     add("z", "feedback", function()
       menu.form(block, t.feedback, {{key = "value", label = t.reason}}, function(fields)
         return change({action = "return", value = fields.value})
