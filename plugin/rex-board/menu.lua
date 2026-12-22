@@ -99,7 +99,7 @@ function menu.draw(s)
         s:fill(x + 2, at + 1, w - 4, 1, bg)
         s:write(x + 4, at + 1, row.subtitle, c.muted, bg, false, w - 7)
       end
-      local side = step == 1 and row.provider or row.role
+      local side = (step == 1 and row.provider or row.role) or ""
       local sideW = rex.text.width(side)
       s:write(x + 4, at, row.label, active and c.accent or c.ink, bg, true, w - 8 - sideW)
       s:write(x + w - 3 - sideW, at, side, c.active, bg, true)

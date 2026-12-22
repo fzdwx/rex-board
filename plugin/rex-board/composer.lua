@@ -44,7 +44,9 @@ function composer.recipient(block)
       local title = model.sessionTitle(cache, session, true) or session.provider_session_id
       table.insert(rows, {
         label = model.sessionName(cache, session) .. " · " .. title,
-        subtitle = session.provider_session_id,
+        subtitle = session.provider_session_id, role = t[link.role],
+        provider = model.providerName(cache.runtimes[session.runtime_id]),
+        search = title .. " " .. model.sessionName(cache, session) .. " " .. session.provider_session_id,
         run = function() select(session) end,
       })
     end

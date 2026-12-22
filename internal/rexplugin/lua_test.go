@@ -502,6 +502,13 @@ require("rex-board.shortcuts").register({api_url = %q, locale = "en"})`, api.URL
 	screen("Linked title")
 	pasteText("draft to keep")
 	screen("draft to keep")
+	keys("ctrl+g")
+	screen("Comment only")
+	screen("demo-thread")
+	keys("down", "enter")
+	screen("Also send to")
+	keys("ctrl+g", "enter")
+	screen("draft to keep")
 	upload := func(id, file string, size int) string {
 		t.Helper()
 		args := fmt.Sprintf(`{"task":%q,"name":%q,"token":"transfer","offset":0,"size":%d,"data":"YQ=="}`, id, file, size)
