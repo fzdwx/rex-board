@@ -17,7 +17,7 @@ import (
 )
 
 const usage = `rex-board [--provider codex|agy] [--runtime ID] [--thread ID] [--project NAME] COMMAND
-  context                         show current runtime and session IDs
+  context                         show runtime and session IDs, --block block:UUID to register a Rex pane
   list                            show tasks and drafts for this session
   project TASK_ID NAME            set project, use "" to clear
   create KEY TITLE [DESCRIPTION]  add a task
@@ -25,7 +25,10 @@ const usage = `rex-board [--provider codex|agy] [--runtime ID] [--thread ID] [--
   track KEY TITLE [DESCRIPTION]   reuse the current run's task or create a task
   confirm|discard DRAFT_ID
   progress|review TASK_ID MESSAGE
-  accept TASK_ID`
+  accept TASK_ID
+  show TASK_ID                    full task, feedback and history
+  action TASK_ID JSON              submit a revision-checked task action
+  attach TASK_ID FILE              upload a file, use - for PNG on stdin`
 
 type client struct {
 	base string
@@ -64,6 +67,7 @@ func (c client) list(id string, project *string) (any, error) {
 	var board struct {
 		Tasks []struct {
 			domain.Task
+			Links   []domain.Link    `json:"links"`
 			Updates []domain.Update  `json:"updates"`
 			Runs    []domain.TaskRun `json:"runs"`
 		} `json:"tasks"`
@@ -79,17 +83,22 @@ func (c client) list(id string, project *string) (any, error) {
 	items := []map[string]string{}
 	for _, task := range board.Tasks {
 		linked := false
-		state := ""
-		for _, u := range task.Updates {
-			linked = linked || u.SessionID == id
+		state := task.ColumnID
+		for _, link := range task.Links {
+			linked = linked || link.SessionID == id
 		}
-		for _, run := range task.Runs {
-			linked = linked || run.SessionID == id
+		if task.Links == nil {
+			for _, u := range task.Updates {
+				linked = linked || u.SessionID == id
+			}
+			for _, run := range task.Runs {
+				linked = linked || run.SessionID == id
+			}
 		}
 		if !linked {
 			continue
 		}
-		if len(task.Updates) > 0 {
+		if state == "" && len(task.Updates) > 0 {
 			state = task.Updates[0].State
 		}
 		items = append(items, map[string]string{"task_id": task.ID, "title": task.Title, "project": task.Project, "state": state})
@@ -107,6 +116,7 @@ func run(args []string) (any, error) {
 	flags.Usage = func() { fmt.Fprintln(os.Stderr, usage) }
 	provider := flags.String("provider", os.Getenv("REX_BOARD_PROVIDER"), "agent provider")
 	runtimeID := flags.String("runtime", os.Getenv("REX_BOARD_RUNTIME_ID"), "registered runtime ID")
+	blockID := flags.String("block", os.Getenv("REX_BLOCK"), "Rex block ID")
 	thread := flags.String("thread", "", "provider conversation ID")
 	var project *string
 	flags.Func("project", "project for create, draft, track or list", func(value string) error {
@@ -135,6 +145,26 @@ func run(args []string) (any, error) {
 		return nil, errors.New("--project applies to create, draft, track or list")
 	}
 	switch op {
+	case "show", "action", "attach":
+		if len(args) < 2 {
+			return nil, errors.New(usage)
+		}
+		path := "/api/tasks/" + url.PathEscape(args[1])
+		if op == "action" && len(args) == 3 {
+			var a domain.Action
+			if err := json.Unmarshal([]byte(args[2]), &a); err != nil {
+				return nil, err
+			}
+			return post(path+"/actions", a)
+		}
+		if op == "show" && len(args) == 2 {
+			return post(path, nil)
+		}
+		if op == "attach" && len(args) == 3 {
+			c.http.Timeout = 30 * time.Second
+			return c.attach(path, args[2])
+		}
+		return nil, errors.New(usage)
 	case "project":
 		if len(args) != 3 {
 			return nil, errors.New(usage)
@@ -188,9 +218,13 @@ func run(args []string) (any, error) {
 	}
 	host, _ := os.Hostname()
 	dir, _ := os.Getwd()
+	block := *blockID
+	if !strings.HasPrefix(block, "block:") || len(block) != 42 {
+		block = ""
+	}
 	var session sessionContext
 	err := c.request("/api/tracking/context", map[string]string{
-		"run_id": os.Getenv("REX_BOARD_RUN_ID"), "runtime_id": *runtimeID, "provider": *provider, "provider_session_id": *thread, "host": host, "workspace": dir,
+		"block_id": block, "run_id": os.Getenv("REX_BOARD_RUN_ID"), "runtime_id": *runtimeID, "provider": *provider, "provider_session_id": *thread, "host": host, "workspace": dir,
 	}, &session)
 	if err != nil {
 		return nil, err

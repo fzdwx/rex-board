@@ -38,6 +38,8 @@ end
 
 -- HTTP codes and error keys stay language independent until the next draw.
 function i18n.error(messages, err)
+  if err == 409 then return messages.conflict end
+  if err == 400 then return messages.invalid end
   if type(err) == "number" then return string.format(messages.httpError, err) end
   return messages[err]
 end

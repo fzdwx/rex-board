@@ -168,3 +168,41 @@ func TestMigrateUngroupedTasks(t *testing.T) {
 		t.Fatalf("migrated tasks: %+v %v", tasks, err)
 	}
 }
+func TestConcurrentTaskEdit(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	task, err := store.CreateTask(t.Context(), domain.Task{Title: "Before"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const writers = 8
+	start := make(chan struct{})
+	results := make(chan error, writers)
+	for range writers {
+		go func() {
+			<-start
+			_, err := store.ChangeTask(t.Context(), task.ID, domain.Action{
+				Action: "comment", Revision: task.Revision, Value: "Only one edit can win",
+			})
+			results <- err
+		}()
+	}
+	close(start)
+	var saved int
+	for range writers {
+		err := <-results
+		if err == nil {
+			saved++
+		} else if !errors.Is(err, ErrConflict) {
+			t.Errorf("unexpected edit error: %v", err)
+		}
+	}
+	details, err := store.Details(t.Context())
+	if err != nil || saved != 1 || len(details.Activity) != 1 {
+		t.Fatalf("saved %d edits, activity %v, error %v", saved, details.Activity, err)
+	}
+}

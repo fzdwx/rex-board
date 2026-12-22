@@ -1,6 +1,7 @@
 local i18n = require("rex-board.i18n")
 local model = require("rex-board.model")
 local projects = require("rex-board.projects")
+local collaboration = require("rex-board.collaboration")
 local panels = {}
 
 local function panel(s, w, h, title)
@@ -82,7 +83,15 @@ local function details(s, card, w)
     end
   end
 
-  text(card.title, c.ink, true)
+  text(card.ref .. "  " .. card.title, c.ink, true)
+  for _, key in ipairs({"priority", "labels", "assignee", "due"}) do
+    local value = card.task[key]
+    if value and value ~= "" then text(s.t[key] .. "  " .. model.line(value)) end
+  end
+  if card.blocked then text("! " .. s.t.blocked, c.danger, true) end
+  for _, edge in ipairs(collaboration.edges(s.cache, card.task)) do
+    text(s.t[edge.kind] .. "  " .. edge.card.ref .. "  " .. edge.card.title, c.active)
+  end
   if card.description ~= "" then
     space()
     paragraph(card.task.description)
@@ -92,17 +101,35 @@ local function details(s, card, w)
   text(string.format(s.t.taskID, card.task.id), c.muted)
   text(string.format(s.t.createdAt, model.date(card.task.created_at)), c.muted)
   space()
+  for _, file in ipairs(card.task.attachments or {}) do
+    text(s.t.files .. "  " .. file.name .. "  " .. file.size .. " B", c.active)
+  end
+  for _, link in ipairs(card.task.links or {}) do
+    local session = s.cache.sessions[link.session_id]
+    if session then text(s.t[link.role] .. "  " .. session.provider_session_id, c.muted) end
+  end
+  if card.task.activity and #card.task.activity > 0 then
+    text(s.t.timeline, c.ink, true)
+    for _, event in ipairs(card.task.activity) do
+      local label = event.kind == "return" and s.t.feedback or s.t[event.kind]
+      text(model.date(event.created_at) .. "  " .. (label or event.kind), c.accent)
+      paragraph(event.text)
+    end
+    space()
+  end
   if card.latestSession then
     local runtime = s.cache.runtimes[card.latestSession.runtime_id]
     text(string.format(s.t.latest, runtime and runtime.name or card.latestSession.runtime_id))
     text(string.format(s.t.session, card.latestSession.provider_session_id))
     space()
+  end
+  if #card.updates > 0 then
     text(s.t.history, c.ink, true)
     for _, update in ipairs(card.updates) do
       local state = model.workflow[update.state]
       text(model.date(update.created_at, "%m/%d %H:%M") .. "  " .. s.t[state and state.key or "unknown"], c.accent)
       local session = s.cache.sessions[update.session_id]
-      if session and session.id ~= card.latestSession.id then
+      if session and (not card.latestSession or session.id ~= card.latestSession.id) then
         text(string.format(s.t.session, session.provider_session_id), c.muted)
       end
       paragraph(update.message)
@@ -111,7 +138,7 @@ local function details(s, card, w)
     space()
   end
   text(string.format(s.t.runs, #card.runs), c.ink, true)
-  if #card.runs == 0 then text(s.t.noAgent, c.muted) end
+  if #card.runs == 0 and not card.latestSession then text(s.t.noAgent, c.muted) end
   for i, run in ipairs(card.runs) do
     local status = model.status(run)
     local provider, runtime, session = model.source(s.cache, run)
@@ -155,7 +182,7 @@ local function detail(s)
   local w = math.min(s.width - 2, 88)
   local lines = details(s, card, w - 6)
   local h = math.min(s.height - 2, math.max(16, #lines + 7), 42)
-  local x, y, bottom = panel(s, w, h, string.format(s.t.taskDetails, s.t[card.status.key]))
+  local x, y, bottom = panel(s, w, h, string.format(s.t.taskDetails, model.columnName(s.t, cache.columns[s.state.lane])))
   local available = bottom - y - 1
   cache.detailPage = available
   cache.detailMax = math.max(0, #lines - available)
@@ -173,6 +200,9 @@ local function detail(s)
   end
   if cache.formError then
     s:write(x, bottom - 1, i18n.error(s.t, cache.formError), c.danger, c.paper, false, w - 4)
+  end
+  if w >= 55 then
+    s:button(x + w - 26, y - (h >= 13 and 2 or 1), 13, 1, s.t.detailsHint, c.accent, c.tint, "?")
   end
   if card.status == model.workflow.review then
     s:button(x, bottom, 12, 1, s.t.accept, c.onButton, c.button, "a")

@@ -1,6 +1,5 @@
 local model = require("rex-board.model")
 local width = rex.text.width
-local names = { "todo", "in_progress", "review", "done" }
 local shortNames = { "todo", "activeShort", "reviewShort", "done" }
 local emptyLabels = { "emptyTodo", "emptyActive", "emptyReview", "emptyDone" }
 local icons = { "○", "◐", "◇", "✓" }
@@ -12,25 +11,35 @@ local function laneColors(c, lane)
   return c.accent, c.tint
 end
 
+local function laneKind(s, lane)
+  local column = s.cache.columns[lane]
+  local state = model.workflow[column.id]
+  return state and state.lane or 1
+end
+
 local function laneHeader(s, x, y, w, h, lane, compact)
   local c, cache = s.colors, s.cache
   local active = s.state.lane == lane
   local count = #cache.lanes[lane]
-  local fg, tint = laneColors(c, lane)
+  local kind = laneKind(s, lane)
+  local fg, tint = laneColors(c, kind)
   local bg = active and cache.focused ~= false and tint or c.lane
   local row = y + math.floor(h / 2)
   s:fill(x, y, w, h, bg)
   s:hit(x, y, w, h, "lane", lane)
-  local name = s.t[names[lane]]
+  local column = cache.columns[lane]
+  local name = model.columnName(s.t, column)
   if compact then
-    if width(name) + 2 > w then name = s.t[shortNames[lane]] end
+    if width(name) + 2 > w and (column.name or "") == "" then name = s.t[shortNames[kind]] end
+    name = rex.text.truncate(name, w, "…")
     local title = name .. " " .. count
     if width(title) > w then title = name end
     s:center(x, row, w, title, active and fg or c.body, bg, true)
     return
   end
 
-  s:write(x + 2, row, icons[lane], fg, bg, true)
+  name = rex.text.truncate(name, w - 12, "…")
+  s:write(x + 2, row, icons[kind], fg, bg, true)
   s:write(x + 5, row, name, active and fg or c.ink, bg, true)
   local countLabel = " " .. count .. " "
   s:write(x + 7 + width(name), row, countLabel, fg, active and c.paper or tint, true)
@@ -45,19 +54,20 @@ end
 
 local function emptyLane(s, x, y, w, h, lane)
   local c, cache = s.colors, s.cache
-  local fg, tint = laneColors(c, lane)
-  local label = s.t[emptyLabels[lane]]
+  local kind = laneKind(s, lane)
+  local fg, tint = laneColors(c, kind)
+  local label = model.workflow[cache.columns[lane].id] and s.t[emptyLabels[kind]] or s.t.empty
   if cache.query ~= "" then label = s.t.noMatches end
   if not cache.synced then label = cache.error and s.t.reconnecting or s.t.loading end
   if h >= 7 then
     local top = y + math.min(3, math.floor((h - 6) / 2))
     local center = x + math.floor((w - 5) / 2)
     s:fill(center, top, 5, 3, tint)
-    s:center(center, top + 1, 5, icons[lane], fg, tint, true)
+    s:center(center, top + 1, 5, icons[kind], fg, tint, true)
     y = top + 4
   end
   s:center(x, y, w, label, c.muted, c.lane)
-  if lane == 1 and cache.query == "" and cache.synced and h >= 10 then
+  if s.cache.columns[lane].id == "todo" and cache.query == "" and cache.synced and h >= 10 then
     s:button(x + math.floor((w - 14) / 2), y + 2, 14, 1, "＋ " .. s.t.newTask, c.accent, c.lane, "n")
   end
 end
@@ -86,7 +96,7 @@ local function cardFooter(s, card, x, y, w)
   local color, tint = laneColors(c, card.status.lane)
   if run.status == "failed" then color, tint = c.danger, c.dangerTint end
   if run.status == "canceled" then color, tint = c.body, c.input end
-  local badge = " " .. s.t[card.status.key] .. " "
+  local badge = " " .. s.t[model.status(run).key] .. " "
   s:write(x, y, badge, color, tint, true)
   local space = w - width(badge) - 2
   if session ~= "" and space >= width(label) + 8 then
@@ -101,7 +111,7 @@ local function taskCard(s, x, y, w, h, lane, row)
   local cache, c = s.cache, s.colors
   local card = cache.lanes[lane][row]
   local active = cache.selected == card
-  local color = laneColors(c, lane)
+  local color = laneColors(c, laneKind(s, lane))
   local pad = w >= 38 and 3 or 2
   local left, inner = x + pad, w - pad * 2
   s:hit(x, y, w, h, "card", { lane = lane, row = row, id = card.task.id })
@@ -111,12 +121,19 @@ local function taskCard(s, x, y, w, h, lane, row)
   local line = y + (h >= 6 and 1 or 0)
   if h >= 6 then
     s:write(left, line, card.ref, active and color or c.muted, c.paper, true)
+    local priority = card.task.priority or ""
+    if card.blocked then priority = "! " .. priority end
+    local metaWidth = width(card.ref)
+    if priority ~= "" then
+      s:write(left + metaWidth + 1, line, priority, c.danger, c.paper, true)
+      metaWidth = metaWidth + 1 + width(priority)
+    end
     if s.state.project == nil and card.task.project and card.task.project ~= "" then
-      local name = rex.text.truncate(card.task.project, inner - width(card.ref) - 4, "…")
+      local name = rex.text.truncate(card.task.project, inner - metaWidth - 4, "…")
       s:button(left + inner - width(name) - 2, line, width(name) + 2, 1, name, c.accent, c.tint, "filterProject", card.task.project)
     else
       local stamp = card.stamp
-      if inner < 22 then stamp = stamp:sub(-5) end
+      if inner - metaWidth < 13 then stamp = stamp:sub(-5) end
       s:write(left + inner - width(stamp), line, stamp, c.muted, c.paper)
     end
     line = line + (h >= 9 and 2 or 1)
@@ -178,13 +195,14 @@ local function laneBody(s, x, y, w, h, lane, cardHeight)
 end
 
 return function(s, x, y, w, h)
-  local compact = w < 112
+  local compact = w < #s.cache.lanes * 28
   local gap = w >= 126 and 3 or 1
   local headerH = h >= 10 and 3 or 1
   local padding = h >= 12 and 1 or 0
   local available = h - headerH - padding
   local list = s.cache.lanes
-  local maxCount = math.max(1, #list[1], #list[2], #list[3], #list[4])
+  local maxCount = 1
+  for _, cards in ipairs(list) do maxCount = math.max(maxCount, #cards) end
   local minHeight = available >= 17 and 8 or 6
   local rows = math.max(1, math.floor((available + 1) / (minHeight + 1)))
   s.cache.pageSize = math.min(rows, maxCount)
@@ -193,9 +211,11 @@ return function(s, x, y, w, h)
   local bodyY = y + headerH + padding
   s.cache.regions = {}
   if compact then gap = 0 end
-  for lane = 1, #list do
-    local start = math.floor((w + gap) * (lane - 1) / #list)
-    local finish = math.floor((w + gap) * lane / #list) - gap
+  local visible = math.min(#list, math.floor(w / 8))
+  local first = math.max(1, math.min(s.state.lane - math.floor(visible / 2), #list - visible + 1))
+  for lane = first, first + visible - 1 do
+    local start = math.floor((w + gap) * (lane - first) / visible)
+    local finish = math.floor((w + gap) * (lane - first + 1) / visible) - gap
     local laneX, laneW = x + start, finish - start
     laneHeader(s, laneX, y, laneW, headerH, lane, compact)
     if not compact then

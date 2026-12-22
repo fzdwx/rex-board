@@ -57,6 +57,7 @@ func (s *Server) trackingContext(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Provider  domain.RuntimeProvider `json:"provider"`
 		RuntimeID string                 `json:"runtime_id"`
+		BlockID   string                 `json:"block_id"`
 		RunID     string                 `json:"run_id"`
 		Thread    string                 `json:"provider_session_id"`
 		Host      string                 `json:"host"`
@@ -94,6 +95,12 @@ func (s *Server) trackingContext(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		trackingResponse(w, nil, err)
 		return
+	}
+	if input.BlockID != "" {
+		if err := s.Store.BindBlock(ctx, session.ID, input.BlockID); err != nil {
+			trackingResponse(w, nil, err)
+			return
+		}
 	}
 	if input.RunID != "" {
 		if err := s.Store.LinkActiveRun(ctx, input.RunID, session); err != nil {

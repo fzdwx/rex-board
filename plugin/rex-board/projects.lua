@@ -51,9 +51,14 @@ function projects.open(block)
     if counts[name] == nil then table.insert(names, name) end
     counts[name] = (counts[name] or 0) + 1
   end
-  for _, card in ipairs(cache.cards) do add(card.task.project) end
+  local total = #cache.allDrafts
+  for _, card in ipairs(cache.cards) do
+    if not card.task.archived and (card.task.board_id or "default") == (block.state.board_id or "default") then
+      add(card.task.project)
+      total = total + 1
+    end
+  end
   for _, draft in ipairs(cache.allDrafts) do add(draft.project) end
-  local total = #cache.cards + #cache.allDrafts
   local choices = { { count = total }, { project = "", count = counts[""] or 0 } }
   if current and current ~= "" and not counts[current] then table.insert(names, current) end
   table.sort(names)

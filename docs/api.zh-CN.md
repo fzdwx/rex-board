@@ -29,6 +29,31 @@ curl http://127.0.0.1:4318/api/board
 
 向 `POST /api/tasks/{taskID}/project` 发送 `{"project":"Mobile"}` 可以修改任务项目，发送 `{"project":""}` 可以清空。任务 ID、执行记录以及会话历史都会保留。
 
+## 0.12 看板与任务管理
+
+用 `GET /api/boards` 列出看板，向 `POST /api/boards` 提交 `{"value":"发布计划"}` 创建看板。调用 `POST /api/tasks` 时可指定 `board_id`。Agent 提交或确认草稿创建的任务归入 `default`。查询 `GET /api/board` 和 `GET /api/tasks` 时可按 `board_id` 筛选，`archived=true` 仅返回归档任务，`archived=all` 返回全部。
+
+`GET /api/tasks/{taskID}` 返回单卡详情，包括进度、执行、会话、关系、活动和附件。提交动作时传入当前任务或看板的 `revision`。如收到 HTTP 409，请先读取最新内容再处理冲突。循环依赖、重复关系或删除非空列也会返回 409。
+
+| POST 接口 | JSON 字段 |
+| --- | --- |
+| `/api/boards/{boardID}/actions` | `action` 填 `rename` 改看板名或 `add` 新增列，名称填入 `value`。用 `column` 加列 `id` 和 `value` 改列名。用 `move` 加列 `id` 和可选的 `before` 调整顺序。用 `remove` 加列 `id` 删除空自定义列。 |
+| `/api/tasks/{taskID}/actions` | `edit` 支持 `title`、`description`、`priority`（P0～P3）、`labels`（字符串）、`project`、`assignee` 和 `due`（YYYY-MM-DD）。省略的字段保留原值，空字符串可清空可选字段。 |
+| 同一任务接口 | `move` 的 `id` 是目标列 ID，可用 `value` 指定目标看板 ID，用 `before` 指定插入位置的任务 ID。省略 `before` 时移至列末。用 `archive` 和 `restore` 归档及恢复。 |
+| 同一任务接口 | `link` 传入会话记录 `id` 和角色 `kind`（`origin`、`executor`、`reviewer` 或 `related`）。`unlink` 传入会话 `id`。 |
+| 同一任务接口 | `relate`、`unrelate` 传入另一张卡的 `id`。从当前任务的角度指定 `kind`，可填 `parent`、`child`、`blocks`、`blocked_by` 或 `related`。每张卡最多有一个父任务，阻塞提示允许手动推进。 |
+| 同一任务接口 | `comment`、`edit_comment` 用 `value` 传正文。编辑和 `delete_comment` 还需传评论事件 `id`。对待验收任务使用 `return` 并在 `value` 填写退回意见，或用 `accept` 验收。 |
+| `/api/sessions/{sessionID}/block` | 用 `{"block_id":"block:UUID"}` 登记终端。也可在 `POST /api/tracking/context` 中传入 `block_id`。 |
+
+向 `POST /api/tasks/{taskID}/attachments?revision=N&name=FILE` 发送二进制内容，文件名按 URL 编码。若使用 Base64，请加 `Content-Transfer-Encoding: base64` 请求头。解码后大小上限为 32 MiB。用 `GET /api/tasks/{taskID}/attachments/{fileID}` 下载。删除时在下载路径后加 `/delete`，用 POST 发送 `{"revision":N}`。
+
+```bash
+base=http://127.0.0.1:4318
+revision=$(curl -fsS "$base/api/tasks/$task_id" | jq -r .revision)
+curl -fsS "$base/api/tasks/$task_id/actions" -H 'Content-Type: application/json' \
+  -d "$(jq -n --argjson rev "$revision" '{action:"edit", revision:$rev, priority:"P1"}')"
+```
+
 ## 注册运行环境
 
 使用稳定的 ID 可以在重启后更新同一条 Runtime 记录。`workspace` 填写服务端机器上已有的目录。注册 Agy 时，按实际环境修改 ID 和名称，将 `provider` 和 `executable` 改为 `agy`。

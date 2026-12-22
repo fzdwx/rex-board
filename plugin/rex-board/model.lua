@@ -1,6 +1,7 @@
 local api = require("rex-board.api")
 local i18n = require("rex-board.i18n")
 local projects = require("rex-board.projects")
+local panes = require("rex-board.panes")
 local model = {}
 
 -- /api/board orders each task's runs by creation time, newest first.
@@ -56,7 +57,19 @@ function model.source(cache, run)
   return name, model.line(runtimeName), model.line(sessionID)
 end
 
+local function placement(task, updates, runs)
+  if task.column_id and task.column_id ~= "" then
+    return model.workflow[task.column_id] or { key = "custom", lane = 1 }, task.column_id
+  end
+  local status = updates[1] and model.workflow[updates[1].state] or model.status(runs[1])
+  return status, ({ "todo", "in_progress", "review", "done" })[status.lane]
+end
+
 function model.load(cache, board)
+  cache.boards = board.boards or {}
+  cache.byID = {}
+  cache.relations = board.relations or {}
+  cache.sessionList = board.sessions
   cache.allDrafts = board.drafts or {}
   cache.runtimes = index(board.runtimes)
   cache.sessions = index(board.sessions)
@@ -65,9 +78,18 @@ function model.load(cache, board)
   for _, task in ipairs(board.tasks) do
     local runs = task.runs or {}
     local updates = task.updates or {}
-    local status = updates[1] and model.workflow[updates[1].state] or model.status(runs[1])
+    local status, column = placement(task, updates, runs)
     local ref = "#" .. task.id:gsub("^task_", ""):sub(1, 6):upper()
     local terms = { task.id, ref, task.title, task.description or "", task.project or "", i18n.searchTerms(status.key) }
+    if task.number then ref = string.format("RB-%03d", task.number) end
+    table.insert(terms, table.concat({ task.priority or "", task.labels or "", task.assignee or "", task.due or "" }, " "))
+    table.insert(terms, ref)
+    local linked = {}
+    for _, link in ipairs(task.links or {}) do
+      linked[link.session_id] = true
+      local session = cache.sessions[link.session_id]
+      if session then table.insert(terms, session.provider_session_id .. " " .. session.id) end
+    end
     local latestSession, preview, previewKey, previewAt
     for _, update in ipairs(updates) do
       -- Newest first. Accepting a review normally adds a message-free entry.
@@ -81,11 +103,14 @@ function model.load(cache, board)
         end
       end
       local session = cache.sessions[update.session_id]
-      if session then
+      if session and (not task.links or linked[session.id]) then
         latestSession = latestSession or session
         local runtime = cache.runtimes[session.runtime_id]
         table.insert(terms, session.provider_session_id .. " " .. session.id .. " " .. (runtime and runtime.provider or ""))
       end
+    end
+    if not latestSession and task.links and task.links[1] then
+      latestSession = cache.sessions[task.links[1].session_id]
     end
     for _, run in ipairs(runs) do
       local provider, runtime, session = model.source(cache, run)
@@ -94,12 +119,19 @@ function model.load(cache, board)
       }, " "))
     end
     table.insert(cache.cards, {
-      task = task, runs = runs, status = status, updates = updates, latestSession = latestSession,
+      column = column, task = task, runs = runs, status = status, updates = updates, latestSession = latestSession,
       title = model.line(task.title), description = model.line(task.description),
       ref = ref, preview = preview, previewKey = previewKey,
       stamp = model.date(previewAt or task.created_at, "%m/%d %H:%M"),
       search = table.concat(terms, " "):lower(),
     })
+    cache.byID[task.id] = cache.cards[#cache.cards]
+  end
+  for _, edge in ipairs(cache.relations) do
+    local source, target = cache.byID[edge.source], cache.byID[edge.target]
+    if source and not source.task.archived and target and edge.kind == "blocks" and source.column ~= "done" then
+      target.blocked = true
+    end
   end
 end
 
@@ -110,12 +142,31 @@ function model.select(block, lane, row)
   cache.row = math.max(1, math.min(row, #cards))
   cache.selected = cards[cache.row]
   state.selected = cache.selected and cache.selected.task.id
+  panes.publish(block)
+end
+
+local defaults = { {id="todo"}, {id="in_progress"}, {id="review"}, {id="done"} }
+
+function model.columnName(t, column)
+  if column.name and column.name ~= "" then return column.name end
+  return t[column.id] or t.custom
 end
 
 function model.filter(block, searching)
   local cache, state = block.cache, block.state
   local query = model.line(cache.query):lower()
-  cache.lanes = { {}, {}, {}, {} }
+  cache.board = cache.boards and cache.boards[1]
+  for _, board in ipairs(cache.boards or {}) do
+    if board.id == state.board_id then cache.board = board end
+  end
+  if cache.board then state.board_id = cache.board.id end
+  cache.columns = cache.board and cache.board.columns or defaults
+  cache.lanes, cache.positions = {}, {}
+  for lane, column in ipairs(cache.columns) do
+    cache.positions[column.id] = lane
+    cache.lanes[lane] = {}
+    cache.first[lane] = cache.first[lane] or 1
+  end
   cache.count = 0
   cache.drafts = {}
   for _, draft in ipairs(cache.allDrafts) do
@@ -123,8 +174,10 @@ function model.filter(block, searching)
   end
   local matchLane, matchRow
   for _, card in ipairs(cache.cards) do
-    if projects.matches(card.task, state.project) and (query == "" or card.search:find(query, 1, true)) then
-      local lane = card.status.lane
+    local lane = cache.positions[card.column]
+    if lane and (card.task.board_id or "default") == (state.board_id or "default")
+      and not card.task.archived and projects.matches(card.task, state.project)
+      and (query == "" or card.search:find(query, 1, true)) then
       table.insert(cache.lanes[lane], card)
       cache.count = cache.count + 1
       if card.task.id == state.selected then
@@ -134,7 +187,7 @@ function model.filter(block, searching)
   end
 
   -- Keep the same task selected when a new run moves it to another lane.
-  local lane = matchLane or state.lane
+  local lane = matchLane or math.min(state.lane, #cache.lanes)
   if searching and #cache.lanes[lane] == 0 then
     for i, cards in ipairs(cache.lanes) do
       if #cards > 0 then lane = i break end
@@ -146,7 +199,7 @@ end
 
 function model.refresh(block)
   local cache = block.cache
-  local board, err = api.snapshot(block)
+  local board, err = api.snapshot(block, true)
   cache.lastRefresh = rex.time.monotonic()
   cache.error = err
   if board then

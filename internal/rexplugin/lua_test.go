@@ -3,6 +3,7 @@
 package rexplugin
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -315,6 +316,119 @@ func TestLuaBoard(t *testing.T) {
 	keys("l", "p")
 	screen("按项目筛选")
 	screen("全部项目")
+
+	// Follow selection between two real blocks and submit through the menus.
+	target = newBoard(api.URL, "en")
+	resize(152, 46)
+	screen("2 / 5 done")
+	submit := func(value string) {
+		t.Helper()
+		rex(append([]string{"send", "--submit", value}, target...)...)
+	}
+	keys("h")
+	screen("Edit task")
+	keys("esc", "shift+/")
+	screen("Edit task")
+	keys("esc", "n")
+	submit("First ticket")
+	screen("First ticket")
+	keys("n")
+	submit("Second ticket")
+	keys("e", "ctrl+u")
+	submit("Edited ticket")
+	screen("Edited ticket")
+	keys("v")
+	waitFor("com.fzdwx.rex-board.detail", "block", "ls", "-s", target[1], "--json")
+	var split struct {
+		Blocks []struct {
+			ID string `json:"block_id"`
+		} `json:"blocks"`
+	}
+	if err := json.Unmarshal([]byte(rex("block", "ls", "-s", target[1], "--json")), &split); err != nil || len(split.Blocks) != 2 {
+		t.Fatalf("detail split: %+v %v", split, err)
+	}
+	main := target
+	for _, pane := range split.Blocks {
+		if pane.ID != main[3] {
+			target = []string{"-s", main[1], "-b", pane.ID}
+		}
+	}
+	resize(78, 44)
+	screen("Edited ticket")
+	detail := target
+	target = main
+	keys("down")
+	target = detail
+	screen("First ticket")
+	target = main
+	keys("right")
+	target = detail
+	screen("No task selected")
+	keys("x")
+	screen("No task selected")
+	target = main
+	keys("left", "home", "c", "enter")
+	submit("Check this comment")
+	keys("s", "enter", "down", "enter", "down", "enter")
+	keys("g", "down", "down", "enter", "enter")
+	keys("enter")
+	screen("Check this comment")
+	screen("Blocks")
+	screen("demo-thread")
+	keys("esc", "m", "down", "enter", "z")
+	screen("Request changes")
+	submit("Please revise")
+	screen("Please revise")
+	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	keys("f", "enter")
+	paste := fmt.Sprintf(`{"block_id":%q,"event":{"type":"paste","payload":{"text":"data:image/png;base64,%s"}}}`, target[3], png)
+	rex("api", "call", "-s", target[1], "block.event", paste)
+	screen("clipboard.png")
+	keys("enter")
+	screen("2 / 7 done")
+	keys("f")
+	screen("clipboard.png")
+	keys("down", "enter", "enter")
+	screen("Download to a new path")
+	dest := filepath.Join(dir, "saved image.png")
+	submit(dest)
+	screen("2 / 7 done")
+	data, err := os.ReadFile(dest)
+	if err != nil || base64.StdEncoding.EncodeToString(data) != png {
+		t.Fatalf("download: %v (%d bytes)", err, len(data))
+	}
+	keys("f", "down", "enter", "enter")
+	screen("Download to a new path")
+	submit(dest)
+	screen("Check file path or size")
+	keys("esc")
+	keys("x", "enter")
+	screen("2 / 6 done")
+	keys("u", "enter")
+	screen("2 / 7 done")
+	keys("b", "down", "enter")
+	submit("Release")
+	screen("0 / 0 done")
+	keys("b", "enter")
+	screen("2 / 7 done")
+	var terminal struct {
+		Window string   `json:"window_id"`
+		Blocks []string `json:"block_ids"`
+	}
+	output := rex("window", "new", "-s", target[1], "--json", "--shell=none", "--", "sleep", "60")
+	if err := json.Unmarshal([]byte(output), &terminal); err != nil || len(terminal.Blocks) != 1 {
+		t.Fatalf("terminal: %v, %s", err, output)
+	}
+	rex("focus", "-s", target[1], "1")
+	keys("s", "enter")
+	submit("Set Rex terminal")
+	screen(terminal.Blocks[0])
+	keys("enter")
+	screen("2 / 7 done")
+	keys("r", "s", "enter")
+	screen("Go to Rex block")
+	keys("enter")
+	waitFor(`"active_window_id": "`+terminal.Window+`"`, "session", "inspect", target[1], "--json")
 
 	target = newBoard("invalid", "zh-CN")
 	resize(100, 20)

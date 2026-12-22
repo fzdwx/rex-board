@@ -54,6 +54,7 @@ type AgentRuntime struct {
 }
 
 type RuntimeSession struct {
+	BlockID           string         `json:"block_id,omitempty"`
 	ID                string         `json:"id"`
 	RuntimeID         string         `json:"runtime_id"`
 	ProviderSessionID string         `json:"provider_session_id"`
@@ -78,6 +79,7 @@ func ProjectName(name string) string {
 }
 
 type Task struct {
+	Fields
 	Project     string    `json:"project,omitempty"`
 	ID          string    `json:"id"`
 	Title       string    `json:"title"`

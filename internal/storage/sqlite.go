@@ -15,8 +15,25 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 )
 
+type Reader struct {
+	query interface {
+		QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	}
+}
+
+// Snapshot pins all components of a board response to the same SQLite revision.
+func (s *Store) Snapshot(ctx context.Context) (Reader, func(), error) {
+	tx, err := s.database.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return Reader{}, nil, err
+	}
+	return Reader{query: tx}, func() { tx.Rollback() }, nil
+}
+
 type Store struct {
-	database *sql.DB
+	Reader
+	database      *sql.DB
+	attachmentDir string
 }
 
 var ErrNotFound = sql.ErrNoRows
@@ -33,7 +50,7 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite database: %w", err)
 	}
-	store := &Store{database: database}
+	store := &Store{Reader: Reader{query: database}, database: database, attachmentDir: path + ".attachments"}
 	if err := store.Migrate(context.Background()); err != nil {
 		_ = database.Close()
 		return nil, err
@@ -68,6 +85,9 @@ func (store *Store) Migrate(ctx context.Context) error {
 				return fmt.Errorf("add project to %s: %w", table, err)
 			}
 		}
+	}
+	if _, err = tx.ExecContext(ctx, boardSchema); err != nil {
+		return fmt.Errorf("migrate board: %w", err)
 	}
 	return tx.Commit()
 }
@@ -122,8 +142,8 @@ func (store *Store) GetRuntime(ctx context.Context, id string) (domain.AgentRunt
 	return runtime, err
 }
 
-func (store *Store) ListRuntimes(ctx context.Context) ([]domain.AgentRuntime, error) {
-	rows, err := store.database.QueryContext(ctx, `SELECT id, provider, name, executable, version, workspace, host, capabilities_json, status, created_at, updated_at FROM agent_runtimes ORDER BY name, id`)
+func (store Reader) ListRuntimes(ctx context.Context) ([]domain.AgentRuntime, error) {
+	rows, err := store.query.QueryContext(ctx, `SELECT id, provider, name, executable, version, workspace, host, capabilities_json, status, created_at, updated_at FROM agent_runtimes ORDER BY name, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -190,12 +210,16 @@ func (store *Store) UpsertSession(ctx context.Context, session domain.RuntimeSes
 	return session, nil
 }
 
+const sessionQuery = `SELECT id, runtime_id, provider_session_id, title, workspace, status, metadata_json,
+ started_at, last_seen_at, ended_at, COALESCE(block_id,'')
+ FROM runtime_sessions LEFT JOIN session_blocks ON session_id=id`
+
 func (store *Store) GetSession(ctx context.Context, id string) (domain.RuntimeSession, error) {
 	var session domain.RuntimeSession
 	var metadata, startedAt, lastSeenAt string
 	var endedAt sql.NullString
-	err := store.database.QueryRowContext(ctx, `SELECT id, runtime_id, provider_session_id, title, workspace, status, metadata_json, started_at, last_seen_at, ended_at FROM runtime_sessions WHERE id = ?`, id).
-		Scan(&session.ID, &session.RuntimeID, &session.ProviderSessionID, &session.Title, &session.Workspace, &session.Status, &metadata, &startedAt, &lastSeenAt, &endedAt)
+	err := store.database.QueryRowContext(ctx, sessionQuery+" WHERE id = ?", id).
+		Scan(&session.ID, &session.RuntimeID, &session.ProviderSessionID, &session.Title, &session.Workspace, &session.Status, &metadata, &startedAt, &lastSeenAt, &endedAt, &session.BlockID)
 	if err != nil {
 		return domain.RuntimeSession{}, err
 	}
@@ -220,15 +244,15 @@ func (store *Store) GetSession(ctx context.Context, id string) (domain.RuntimeSe
 	return session, nil
 }
 
-func (store *Store) ListSessions(ctx context.Context, runtimeID string) ([]domain.RuntimeSession, error) {
-	query := `SELECT id, runtime_id, provider_session_id, title, workspace, status, metadata_json, started_at, last_seen_at, ended_at FROM runtime_sessions`
+func (store Reader) ListSessions(ctx context.Context, runtimeID string) ([]domain.RuntimeSession, error) {
+	query := sessionQuery
 	args := []any{}
 	if runtimeID != "" {
 		query += ` WHERE runtime_id = ?`
 		args = append(args, runtimeID)
 	}
 	query += ` ORDER BY last_seen_at DESC, id`
-	rows, err := store.database.QueryContext(ctx, query, args...)
+	rows, err := store.query.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -238,7 +262,7 @@ func (store *Store) ListSessions(ctx context.Context, runtimeID string) ([]domai
 		var session domain.RuntimeSession
 		var metadata, startedAt, lastSeenAt string
 		var endedAt sql.NullString
-		if err := rows.Scan(&session.ID, &session.RuntimeID, &session.ProviderSessionID, &session.Title, &session.Workspace, &session.Status, &metadata, &startedAt, &lastSeenAt, &endedAt); err != nil {
+		if err := rows.Scan(&session.ID, &session.RuntimeID, &session.ProviderSessionID, &session.Title, &session.Workspace, &session.Status, &metadata, &startedAt, &lastSeenAt, &endedAt, &session.BlockID); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(metadata), &session.Metadata); err != nil {
@@ -275,12 +299,19 @@ func (store *Store) SetProject(ctx context.Context, taskID, project string) (str
 }
 
 func (store *Store) CreateTask(ctx context.Context, task domain.Task) (domain.Task, error) {
-	return insertTask(ctx, store.database, task)
+	tx, err := store.database.BeginTx(ctx, nil)
+	if err != nil {
+		return task, err
+	}
+	defer tx.Rollback()
+	task, err = insertTask(ctx, tx, task)
+	if err != nil {
+		return task, err
+	}
+	return task, tx.Commit()
 }
 
-func insertTask(ctx context.Context, db interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-}, task domain.Task) (domain.Task, error) {
+func insertTask(ctx context.Context, db *sql.Tx, task domain.Task) (domain.Task, error) {
 	now := time.Now().UTC()
 	if task.ID == "" {
 		task.ID = newID("task")
@@ -296,34 +327,15 @@ func insertTask(ctx context.Context, db interface {
 	if err != nil {
 		return domain.Task{}, fmt.Errorf("save task: %w", err)
 	}
-	return task, nil
-}
-
-func (store *Store) ListTasks(ctx context.Context) ([]domain.Task, error) {
-	rows, err := store.database.QueryContext(ctx, `SELECT id, title, description, project, created_at, updated_at FROM tasks ORDER BY updated_at DESC, id`)
-	if err != nil {
-		return nil, err
+	if task.BoardID != "" && task.BoardID != "default" {
+		if _, err = loadBoard(ctx, db, task.BoardID); err != nil {
+			return task, err
+		}
+		if _, err = db.ExecContext(ctx, "UPDATE task_fields SET board_id=? WHERE task_id=?", task.BoardID, task.ID); err != nil {
+			return task, err
+		}
 	}
-	defer rows.Close()
-	var tasks []domain.Task
-	for rows.Next() {
-		var task domain.Task
-		var createdAt, updatedAt string
-		if err := rows.Scan(&task.ID, &task.Title, &task.Description, &task.Project, &createdAt, &updatedAt); err != nil {
-			return nil, err
-		}
-		var parseErr error
-		task.CreatedAt, parseErr = time.Parse(time.RFC3339Nano, createdAt)
-		if parseErr != nil {
-			return nil, parseErr
-		}
-		task.UpdatedAt, parseErr = time.Parse(time.RFC3339Nano, updatedAt)
-		if parseErr != nil {
-			return nil, parseErr
-		}
-		tasks = append(tasks, task)
-	}
-	return tasks, rows.Err()
+	return readTask(db.QueryRowContext(ctx, taskQuery+" WHERE t.id=?", task.ID))
 }
 
 func (store *Store) CreateRun(ctx context.Context, run domain.TaskRun) (domain.TaskRun, error) {
@@ -405,8 +417,14 @@ func (store *Store) ListRunEvents(ctx context.Context, runID string) ([]domain.T
 	return events, rows.Err()
 }
 
-func (store *Store) ListTaskRuns(ctx context.Context, taskID string) ([]domain.TaskRun, error) {
-	rows, err := store.database.QueryContext(ctx, `SELECT id, task_id, COALESCE(runtime_id, ''), COALESCE(session_id, ''), status, prompt, result_text, error_text, started_at, finished_at, created_at FROM task_runs WHERE task_id = ? ORDER BY created_at DESC`, taskID)
+func (store Reader) ListTaskRuns(ctx context.Context, taskID string) ([]domain.TaskRun, error) {
+	return store.runs(ctx, " WHERE task_id=?", taskID)
+}
+func (store Reader) AllRuns(ctx context.Context) ([]domain.TaskRun, error) {
+	return store.runs(ctx, "")
+}
+func (store Reader) runs(ctx context.Context, where string, args ...any) ([]domain.TaskRun, error) {
+	rows, err := store.query.QueryContext(ctx, `SELECT id, task_id, COALESCE(runtime_id, ''), COALESCE(session_id, ''), status, prompt, result_text, error_text, started_at, finished_at, created_at FROM task_runs`+where+" ORDER BY created_at DESC,rowid DESC", args...)
 	if err != nil {
 		return nil, err
 	}

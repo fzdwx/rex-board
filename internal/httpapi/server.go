@@ -26,6 +26,7 @@ type Server struct {
 func (server *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	server.trackingRoutes(mux)
+	server.management(mux)
 	mux.HandleFunc("POST /api/runtimes", server.createRuntime)
 	mux.HandleFunc("GET /api/runtimes", server.listRuntimes)
 	mux.HandleFunc("GET /api/runtimes/{runtimeID}", server.getRuntime)
@@ -33,6 +34,7 @@ func (server *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/sessions/{sessionID}", server.getSession)
 	mux.HandleFunc("POST /api/tasks", server.createTask)
 	mux.HandleFunc("GET /api/tasks", server.listTasks)
+	mux.HandleFunc("GET /api/tasks/{taskID}", server.getBoard)
 	mux.HandleFunc("POST /api/tasks/{taskID}/project", server.setProject)
 	mux.HandleFunc("GET /api/board", server.getBoard)
 	mux.HandleFunc("POST /api/tasks/{taskID}/runs", server.createRun)
@@ -75,6 +77,7 @@ func (server *Server) createRuntime(response http.ResponseWriter, request *http.
 }
 
 type taskInput struct {
+	BoardID     string `json:"board_id"`
 	Project     string `json:"project"`
 	Title       string `json:"title"`
 	Description string `json:"description"`
@@ -89,9 +92,9 @@ func (server *Server) createTask(response http.ResponseWriter, request *http.Req
 		writeError(response, http.StatusBadRequest, "title is required")
 		return
 	}
-	task, err := server.Store.CreateTask(request.Context(), domain.Task{Title: input.Title, Description: input.Description, Project: input.Project})
+	task, err := server.Store.CreateTask(request.Context(), domain.Task{Fields: domain.Fields{BoardID: input.BoardID}, Title: input.Title, Description: input.Description, Project: input.Project})
 	if err != nil {
-		writeError(response, http.StatusInternalServerError, err.Error())
+		trackingResponse(response, nil, err)
 		return
 	}
 	writeJSON(response, http.StatusCreated, task)
@@ -114,9 +117,17 @@ func (server *Server) setProject(w http.ResponseWriter, r *http.Request) {
 }
 
 // An absent project includes everything. An explicit empty value means ungrouped.
-func (server *Server) filteredTasks(r *http.Request) ([]domain.Task, error) {
-	tasks, err := server.Store.ListTasks(r.Context())
+func filteredTasks(reader storage.Reader, r *http.Request) ([]domain.Task, error) {
+	tasks, err := reader.ListTasks(r.Context())
 	query := r.URL.Query()
+	if err == nil {
+		tasks = slices.DeleteFunc(tasks, func(t domain.Task) bool {
+			if r.PathValue("taskID") != "" {
+				return t.ID != r.PathValue("taskID")
+			}
+			return (query.Get("archived") != "all" && t.Archived != (query.Get("archived") == "true")) || (query.Get("board_id") != "" && query.Get("board_id") != t.BoardID)
+		})
+	}
 	if err == nil && query.Has("project") {
 		project := domain.ProjectName(query.Get("project"))
 		tasks = slices.DeleteFunc(tasks, func(task domain.Task) bool { return task.Project != project })
@@ -128,7 +139,7 @@ func (server *Server) filteredTasks(r *http.Request) ([]domain.Task, error) {
 }
 
 func (server *Server) listTasks(response http.ResponseWriter, request *http.Request) {
-	tasks, err := server.filteredTasks(request)
+	tasks, err := filteredTasks(server.Store.Reader, request)
 	if err != nil {
 		writeError(response, http.StatusInternalServerError, err.Error())
 		return
@@ -137,12 +148,17 @@ func (server *Server) listTasks(response http.ResponseWriter, request *http.Requ
 }
 
 type boardTask struct {
+	Links       []domain.Link       `json:"links"`
+	Activity    []domain.Activity   `json:"activity,omitempty"`
+	Attachments []domain.Attachment `json:"attachments,omitempty"`
 	domain.Task
 	Updates []domain.Update  `json:"updates,omitempty"`
 	Runs    []domain.TaskRun `json:"runs"`
 }
 
 type boardSnapshot struct {
+	Boards      []domain.Board          `json:"boards"`
+	Relations   []domain.Relation       `json:"relations,omitempty"`
 	Drafts      []domain.Proposal       `json:"drafts"`
 	GeneratedAt time.Time               `json:"generated_at"`
 	Tasks       []boardTask             `json:"tasks"`
@@ -151,10 +167,34 @@ type boardSnapshot struct {
 }
 
 func (server *Server) getBoard(response http.ResponseWriter, request *http.Request) {
-	tasks, err := server.filteredTasks(request)
+	board, err := server.snapshot(request)
 	if err != nil {
-		writeError(response, http.StatusInternalServerError, err.Error())
+		trackingResponse(response, nil, err)
 		return
+	}
+	if request.PathValue("taskID") != "" {
+		if len(board.Tasks) == 0 {
+			trackingResponse(response, nil, storage.ErrNotFound)
+			return
+		}
+		writeJSON(response, http.StatusOK, struct {
+			boardTask
+			Relations []domain.Relation `json:"relations,omitempty"`
+		}{board.Tasks[0], board.Relations})
+		return
+	}
+	writeJSON(response, http.StatusOK, board)
+}
+
+func (server *Server) snapshot(request *http.Request) (boardSnapshot, error) {
+	reader, closeSnapshot, err := server.Store.Snapshot(request.Context())
+	if err != nil {
+		return boardSnapshot{}, err
+	}
+	defer closeSnapshot()
+	tasks, err := filteredTasks(reader, request)
+	if err != nil {
+		return boardSnapshot{}, err
 	}
 	board := boardSnapshot{
 		GeneratedAt: time.Now().UTC(),
@@ -162,48 +202,75 @@ func (server *Server) getBoard(response http.ResponseWriter, request *http.Reque
 		Runtimes:    make([]domain.AgentRuntime, 0),
 		Sessions:    make([]domain.RuntimeSession, 0),
 	}
-	board.Drafts, err = server.Store.Drafts(request.Context())
+	board.Drafts, err = reader.Drafts(request.Context())
 	if err != nil {
-		trackingResponse(response, nil, err)
-		return
+		return boardSnapshot{}, err
 	}
 	if query := request.URL.Query(); query.Has("project") {
 		project := domain.ProjectName(query.Get("project"))
 		board.Drafts = slices.DeleteFunc(board.Drafts, func(d domain.Proposal) bool { return d.Project != project })
 	}
-	updates, err := server.Store.Updates(request.Context())
+	updates, err := reader.Updates(request.Context())
 	if err != nil {
-		trackingResponse(response, nil, err)
-		return
+		return boardSnapshot{}, err
 	}
+	board.Boards, err = reader.Boards(request.Context())
+	if err != nil {
+		return boardSnapshot{}, err
+	}
+	details, err := reader.Details(request.Context())
+	if err != nil {
+		return boardSnapshot{}, err
+	}
+
+	allRuns, err := reader.AllRuns(request.Context())
+	if err != nil {
+		return boardSnapshot{}, err
+	}
+	byID := map[string]*boardTask{}
 	for _, task := range tasks {
-		runs, runErr := server.Store.ListTaskRuns(request.Context(), task.ID)
-		if runErr != nil {
-			writeError(response, http.StatusInternalServerError, runErr.Error())
-			return
+		links := details.Links[task.ID]
+		if links == nil {
+			links = []domain.Link{}
 		}
-		if runs == nil {
-			runs = make([]domain.TaskRun, 0)
-		}
-		board.Tasks = append(board.Tasks, boardTask{Task: task, Runs: runs, Updates: updates[task.ID]})
+		board.Tasks = append(board.Tasks, boardTask{Task: task, Updates: updates[task.ID], Links: links, Runs: []domain.TaskRun{}})
+		byID[task.ID] = &board.Tasks[len(board.Tasks)-1]
 	}
-	board.Runtimes, err = server.Store.ListRuntimes(request.Context())
+	for _, edge := range details.Relations {
+		if byID[edge.Source] != nil || byID[edge.Target] != nil {
+			board.Relations = append(board.Relations, edge)
+		}
+	}
+	for _, run := range allRuns {
+		if t := byID[run.TaskID]; t != nil {
+			t.Runs = append(t.Runs, run)
+		}
+	}
+	for _, event := range details.Activity {
+		if t := byID[event.TaskID]; t != nil {
+			t.Activity = append(t.Activity, event)
+		}
+	}
+	for _, file := range details.Attachments {
+		if t := byID[file.TaskID]; t != nil {
+			t.Attachments = append(t.Attachments, file)
+		}
+	}
+	board.Runtimes, err = reader.ListRuntimes(request.Context())
 	if err != nil {
-		writeError(response, http.StatusInternalServerError, err.Error())
-		return
+		return boardSnapshot{}, err
 	}
 	if board.Runtimes == nil {
 		board.Runtimes = make([]domain.AgentRuntime, 0)
 	}
-	board.Sessions, err = server.Store.ListSessions(request.Context(), "")
+	board.Sessions, err = reader.ListSessions(request.Context(), "")
 	if err != nil {
-		writeError(response, http.StatusInternalServerError, err.Error())
-		return
+		return boardSnapshot{}, err
 	}
 	if board.Sessions == nil {
 		board.Sessions = make([]domain.RuntimeSession, 0)
 	}
-	writeJSON(response, http.StatusOK, board)
+	return board, nil
 }
 
 type runInput struct {

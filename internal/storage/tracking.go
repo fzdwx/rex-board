@@ -61,8 +61,8 @@ func scanProposal(row interface{ Scan(...any) error }) (domain.Proposal, error) 
 	return p, err
 }
 
-func (store *Store) Drafts(ctx context.Context) ([]domain.Proposal, error) {
-	rows, err := store.database.QueryContext(ctx, "SELECT "+proposalFields+" FROM proposals WHERE state='draft' ORDER BY rowid")
+func (store Reader) Drafts(ctx context.Context) ([]domain.Proposal, error) {
+	rows, err := store.query.QueryContext(ctx, "SELECT "+proposalFields+" FROM proposals WHERE state='draft' ORDER BY rowid")
 	if err != nil {
 		return nil, err
 	}
@@ -180,8 +180,8 @@ func (store *Store) UpdateTask(ctx context.Context, id string, u domain.Update) 
 	}
 	defer tx.Rollback()
 	var last domain.Update
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(u.state,''),COALESCE(u.message,''),COALESCE(u.session_id,'')
-        FROM tasks t LEFT JOIN task_updates u ON u.task_id=t.id
+	err = tx.QueryRowContext(ctx, `SELECT f.column_id,COALESCE(u.message,''),COALESCE(u.session_id,'')
+        FROM tasks t JOIN task_fields f ON f.task_id=t.id LEFT JOIN task_updates u ON u.task_id=t.id
         WHERE t.id=? ORDER BY u.id DESC LIMIT 1`, id).Scan(&last.State, &last.Message, &last.SessionID)
 	if err != nil {
 		return err
@@ -213,8 +213,8 @@ func (store *Store) UpdateTask(ctx context.Context, id string, u domain.Update) 
 	return tx.Commit()
 }
 
-func (store *Store) Updates(ctx context.Context) (map[string][]domain.Update, error) {
-	rows, err := store.database.QueryContext(ctx, "SELECT task_id,state,message,COALESCE(session_id,''),created_at FROM task_updates ORDER BY id DESC")
+func (store Reader) Updates(ctx context.Context) (map[string][]domain.Update, error) {
+	rows, err := store.query.QueryContext(ctx, "SELECT task_id,state,message,COALESCE(session_id,''),created_at FROM task_updates ORDER BY id DESC")
 	if err != nil {
 		return nil, err
 	}

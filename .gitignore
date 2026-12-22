@@ -4,6 +4,7 @@ data/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+*.sqlite.attachments/
 .env
 .env.*
 !.env.example

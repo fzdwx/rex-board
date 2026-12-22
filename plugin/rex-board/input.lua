@@ -3,6 +3,10 @@ local i18n = require("rex-board.i18n")
 local model = require("rex-board.model")
 local projects = require("rex-board.projects")
 
+local menu = require("rex-board.menu")
+local manage = require("rex-board.manage")
+local panes = require("rex-board.panes")
+
 local function beginTask(block)
   local cache = block.cache
   cache.mode = "new"
@@ -35,6 +39,7 @@ local function saveTask(block)
   block.state.lane, block.state.selected = 1, task.id
   cache.row = 1
   model.refresh(block)
+  panes.changed(block)
   if not cache.error then
     cache.notice = "created"
     block:after(3, function(b) b.cache.notice = nil end)
@@ -111,9 +116,10 @@ local function draftKey(block, k)
   if result then
     cache.mode = "board"
     if result.task_id then
-      cache.query, block.state.selected = "", result.task_id
+      cache.query, block.state.selected, block.state.board_id = "", result.task_id, "default"
     end
     model.refresh(block)
+    panes.changed(block)
   end
 end
 
@@ -170,13 +176,19 @@ local function editProjectKey(block, event)
     cache.mode = state.selected == cache.editID and "detail" or "board"
     cache.formError = nil
   elseif event.key == "enter" then
-    local result, err = api.setProject(block, cache.editID, cache.project.text)
+    local result, err
+    if cache.editTask.revision then
+      result, err = api.change(block, cache.editTask, { action = "edit", project = cache.project.text })
+    else
+      result, err = api.setProject(block, cache.editID, cache.project.text)
+    end
     cache.formError = err
     if result then
       cache.mode, cache.query = "board", ""
       state.selected = cache.editID
-      if state.project ~= nil then state.project = result.project end
+      if state.project ~= nil then state.project = result.project or "" end
       model.refresh(block)
+      panes.changed(block)
     end
   else
     edit(block, event)
@@ -190,14 +202,18 @@ local function detailKey(block, k)
   elseif k == "p" then
     local task = cache.selected.task
     cache.mode, cache.focus, cache.formError = "editProject", "project", nil
-    cache.editID = task.id
+    cache.editID, cache.editTask = task.id, task
     cache.project = rex.tui.field { text = task.project or "" }
   elseif k == "a" and cache.selected.status == model.workflow.review then
-    local result, err = api.accept(block, cache.selected.task.id)
+    local task = cache.selected.task
+    local result, err
+    if task.revision then result, err = api.change(block, task, { action = "accept" })
+    else result, err = api.accept(block, task.id) end
     cache.formError = err
     if result then
       cache.mode = "board"
       model.refresh(block)
+      panes.changed(block)
     end
   elseif k == "y" then
     block:copy(cache.selected.task.id)
@@ -249,6 +265,16 @@ end
 
 local function key(block, event)
   local mode = block.cache.mode
+  if block.state.source and (mode == "detail" or mode == "waiting") and (event.key == "esc" or event.key == "enter") then
+    rex.session.focus_block {block_id = block.state.source}
+    return
+  end
+  if mode == "menu" then return menu.input(block, event) end
+  if mode == "waiting" then return end
+  if mode == "board" or mode == "detail" then
+    if event.key == "h" or event.key == "shift+/" or event.text == "?" then return manage.open(block, "?") end
+    if event.key:match("^[?emvbsgcfxuz]$") then return manage.open(block, event.key) end
+  end
   if mode == "new" then newTaskKey(block, event)
   elseif mode == "projects" then projectKey(block, event)
   elseif mode == "editProject" then editProjectKey(block, event)
@@ -260,6 +286,7 @@ end
 
 local function paste(block, event)
   local cache = block.cache
+  if cache.mode == "menu" then return menu.input(block, {}, event.text) end
   if cache.mode == "projects" then
     projects.search(cache, nil, event.text)
   elseif cache.mode == "search" or cache.mode == "editProject" or (cache.mode == "new" and not cache.saving) then
@@ -274,7 +301,10 @@ local function click(block, hit)
     if action == "/" then return end
     closeSearch(block, false)
   end
-  if action == "lane" then
+  if action == "menuRow" then
+    cache.menu.index = value
+    if not cache.menu.save then menu.input(block, {key = "enter"}) end
+  elseif action == "lane" then
     model.select(block, value, cache.row)
   elseif action == "card" then
     local card = cache.lanes[value.lane][value.row]
@@ -304,7 +334,9 @@ local function mouse(block, event)
   local cache = block.cache
   if event.kind == "wheel" and event.dy and event.dy ~= 0 then
     local delta = event.dy > 0 and -1 or 1
-    if cache.mode == "detail" then
+    if cache.mode == "menu" then
+      menu.input(block, {key = delta > 0 and "down" or "up"})
+    elseif cache.mode == "detail" then
       scroll(cache, delta * 3)
     elseif cache.mode == "projects" then
       projects.move(cache, delta)

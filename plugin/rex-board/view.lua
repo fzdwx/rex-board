@@ -2,6 +2,7 @@ local i18n = require("rex-board.i18n")
 local projects = require("rex-board.projects")
 local lanes = require("rex-board.lanes")
 local screen = require("rex-board.screen")
+local menu = require("rex-board.menu")
 local panels = require("rex-board.panels")
 
 local width = rex.text.width
@@ -17,13 +18,14 @@ local function header(s, x, w, height)
   if w >= 84 then
     projectX = x + 18
     s:write(x, y, "▇▅▃", c.accent, c.paper, true)
-    s:write(x + 5, y, "Rex Board", c.ink, c.paper, true)
+    s:write(x + 5, y, cache.board and cache.board.name or "Rex Board", c.ink, c.paper, true, 10)
     s:write(x + 16, y, "│", c.line, c.paper)
   elseif w >= 50 then
     projectX = x + 11
-    s:write(x, y, "Rex Board", c.ink, c.paper, true)
+    s:write(x, y, cache.board and cache.board.name or "Rex Board", c.ink, c.paper, true, 10)
   end
 
+  if projectX > x then s:hit(x, y, projectX - x, 1, "b") end
   local editing = cache.mode == "search"
   local filtered = cache.query ~= ""
   local add = w >= 66 and "＋ " .. s.t.newTask .. "  N" or "＋ " .. s.t.newShort
@@ -49,7 +51,7 @@ local function header(s, x, w, height)
 
   local projectW = projects.trigger(s, projectX, y, searchX - projectX - 1)
   local start = projectX + projectW + 3
-  local done, total = #cache.lanes[4], cache.count
+  local done, total = #cache.lanes[cache.positions.done], cache.count
   local progress = string.format(s.t.progress, done, total)
   local available = searchX - start - 2
   if cache.synced and available >= width(progress) then
@@ -89,7 +91,7 @@ local function footer(s, x, w, h)
   end
 
   local hints = {
-    { "L", t.switchLanguage, "l" },
+    { "H", t.actions, "h" }, { "L", t.switchLanguage, "l" },
     { "← →", t.columns }, { "↑ ↓", t.selectTask }, { "Enter", t.details, "enter" },
     { "R", t.refresh, "r" }, { "T", s.state.theme == "dark" and t.light or t.dark, "t" },
   }
@@ -122,6 +124,12 @@ return function(block, frame)
     s:fill(1, 1, s.width, s.height, c.canvas)
     s:center(1, math.max(1, math.floor(s.height / 2)), s.width,
       s.t.resize, c.body, c.canvas)
+    return
+  end
+  if s.cache.mode == "menu" then return menu.draw(s) end
+  if s.cache.mode == "waiting" then
+    s:fill(1, 1, s.width, s.height, c.paper)
+    s:center(1, math.floor(s.height / 2), s.width, s.t.noSelection, c.muted, c.paper)
     return
   end
   if s.cache.mode ~= "board" and s.cache.mode ~= "search" and s.cache.mode ~= "projects" then

@@ -29,6 +29,31 @@ Use `GET /api/board?project=Mobile` for matching tasks and drafts or `GET /api/t
 
 Send `{"project":"Mobile"}` to `POST /api/tasks/{taskID}/project` to move a task. Send `{"project":""}` to clear it. The operation preserves the task ID, runs and session history.
 
+## Board and task management in 0.12
+
+Read `GET /api/boards` or create a board with `POST /api/boards` and `{"value":"Release"}`. Send `board_id` when creating a task through `POST /api/tasks`. Agent intake and confirmed drafts start on `default`. Filter `GET /api/board` or `GET /api/tasks` by `board_id`. Use `archived=true` for archived tasks alone or `archived=all` for both.
+
+Read `GET /api/tasks/{taskID}` for a single card, including updates, runs, links, relationships, activity and attachments. For actions, send the current task or board `revision`. On HTTP 409, read the latest data and resolve conflicts before resubmitting. Invalid relationships and attempts to remove occupied columns can also return 409.
+
+| POST endpoint | JSON fields |
+| --- | --- |
+| `/api/boards/{boardID}/actions` | `action` is `rename` or `add` with a name in `value`, `column` with column `id` and new `value`, `move` with `id` and optional `before`, or `remove` with the ID of an empty custom column. |
+| `/api/tasks/{taskID}/actions` | `edit` accepts any of `title`, `description`, `priority` (P0–P3), `labels` (string), `project`, `assignee`, `due` (YYYY-MM-DD). Omit fields to keep them. Use an empty string to clear optional fields. |
+| Same task endpoint | `move` takes the column `id`, optional destination board ID in `value`, and optional task ID in `before`. Omitting `before` appends the card. `archive` and `restore` preserve history. |
+| Same task endpoint | `link` requires a session record `id` and `kind` of `origin`, `executor`, `reviewer` or `related`. `unlink` takes its `id`. |
+| Same task endpoint | `relate` and `unrelate` take the other task’s `id`. The subject is the current task. Use `parent`, `child`, `blocks`, `blocked_by` or `related` for `kind`. A card can have one parent. Blocking is advisory. |
+| Same task endpoint | `comment` and `edit_comment` use `value` for text. Edits and `delete_comment` require the comment activity `id`. Use `return` with feedback in `value` or `accept` on a task in review. |
+| `/api/sessions/{sessionID}/block` | Send `{"block_id":"block:UUID"}` to register a terminal. `POST /api/tracking/context` also accepts `block_id`. |
+
+Upload raw bytes to `POST /api/tasks/{taskID}/attachments?revision=N&name=FILE` with the file name URL-encoded. Send `Content-Transfer-Encoding: base64` for a base64 body. Maximum decoded size is 32 MiB. Read bytes with `GET /api/tasks/{taskID}/attachments/{fileID}`. To remove a file, POST `{"revision":N}` to the same path with `/delete` appended.
+
+```bash
+base=http://127.0.0.1:4318
+revision=$(curl -fsS "$base/api/tasks/$task_id" | jq -r .revision)
+curl -fsS "$base/api/tasks/$task_id/actions" -H 'Content-Type: application/json' \
+  -d "$(jq -n --argjson rev "$revision" '{action:"edit", revision:$rev, priority:"P1"}')"
+```
+
 ## Register a runtime
 
 Use a stable ID to update the same runtime across restarts. Set `workspace` to an existing directory on the service host. For Agy, change the ID, name, `provider` and `executable` to match that runtime.

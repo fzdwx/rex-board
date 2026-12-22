@@ -84,7 +84,7 @@ rex block new com.fzdwx.rex-board.board '{"api_url":"http://127.0.0.1:4318","loc
 
 新建 Block 时优先使用 `locale` 参数。省略时依次读取 Rex Server 进程环境里的 `REX_BOARD_LOCALE`、`LC_ALL`、`LC_MESSAGES`、`LANG`，取第一个非空值。`zh_CN.UTF-8` 等中文区域设置使用简体中文，其他情况默认英文。旧版中文看板升级后沿用中文。
 
-宽屏并排显示「待办」「进行中」「待验收」「已完成」四列，小分屏一次显示一列。任务按最近一次进度更新归列，只有执行记录的旧任务沿用最新一次 Run 归列。
+0.12.0 默认显示「待办」「进行中」「待验收」「已完成」。按 **B** 可以切换看板或调整列。窄屏只显示当前列的卡片。手动移动和 Agent 进度更新都会改变任务所在列。只有执行记录的旧任务在首次移动或更新前按最近一次 Run 归列。
 
 切回看板标签时，先显示缓存的卡片。距上次刷新满 1 秒时，看板会再检查一次更新。看板也会每 5 秒检查更新，断开连接时保留上一次成功同步的数据。
 
@@ -92,6 +92,17 @@ rex block new com.fzdwx.rex-board.board '{"api_url":"http://127.0.0.1:4318","loc
 
 | 操作 | 快捷键 |
 | --- | --- |
+| 打开操作菜单，直接输入关键词筛选 | H 或 Shift+/，Esc 退出 |
+| 创建、切换或重命名看板，新增、改名、移动列或删除空的自定义列 | B 或点击看板名 |
+| 编辑标题、描述、优先级、标签、负责人和截止日期 | E，Tab 切换，Enter 保存 |
+| 移列、列内排序或移到其他看板 | M |
+| 归档、恢复 | X 确认归档，U 选择要恢复的卡 |
+| 打开跟随选中任务的右侧详情 | V，右侧按 Esc 或 Enter 回到看板 |
+| 查找会话、关联角色、反查任务、指定或跳转到 Rex 终端 | S |
+| 添加、查看或移除父子、阻塞与普通关联 | G |
+| 添加、编辑或删除评论 | C |
+| 上传、下载、删除附件 | F |
+| 退回待验收的任务并填写修改意见 | Z，Agent 可再次提交验收 |
 | 筛选项目 | P，输入名称搜索，↑ / ↓ 选择，Enter 应用，Esc 取消 |
 | 修改任务项目 | 在任务详情里按 P，Enter 保存 |
 | 选择列 | ← / → 或 Tab / Shift+Tab |
@@ -114,6 +125,16 @@ rex block call -b BLOCK_ID snapshot '{}'
 rex capture -b BLOCK_ID --trim
 ```
 
+## 升级、会话和附件
+
+升级前备份 SQLite 与同目录的 `<数据库路径>.attachments/`。用原来的 `-db` 路径启动新版服务，更新 CLI、Skill 和所有 Lua 文件后热加载。启动时会自动把旧任务放入默认看板，分配可搜索的编号（如 `RB-001`），保留原 ID 和历史。多个设备同时编辑时，遇到冲突请退出编辑，按 **R** 刷新后重新打开。
+
+在 **S** 菜单输入 Codex、Agy、Runtime 名称或会话 ID 搜索。可以给当前任务关联来源、执行、验收或相关会话。选中会话即可查看关联任务。CLI 从 `REX_BLOCK` 登记终端，也可以用 `rex-board --block block:UUID context` 显式指定。旧会话可在菜单里选「指定 Rex 终端」。选择和跳转终端的范围是当前 Rex 会话。同一个终端最后一次登记的会话拥有跳转目标。解除任务关联后，历史记录仍可查看。
+
+**F** 使用 Rex Server 主机上的绝对路径，单文件上限为 32 MiB。Linux 上的文件操作使用 curl 和 GNU coreutils，下载时请填写新的文件路径。附件内容保存在服务端附件目录中，SQLite 保存文件名、大小和 SHA-256。
+
+在 Mac 上复制图片，在本机仓库运行 `bash scripts/copy-image.sh`，脚本会把剪贴板图片替换为 PNG 数据 URL。在 Rex 中按 **F → 上传文件**，粘贴后核对大小并按 Enter 确认。此桥接使用 Rex 的文本粘贴事件。大图可通过 CLI 直接上传。
+
 ## Agent 命令行
 
 在运行 Agent 的机器上安装 CLI 和可选的 Skill，将 `~/.local/bin` 加入 `PATH`。CLI 默认访问 `http://127.0.0.1:4318`，可用 `REX_BOARD_URL` 指定服务。
@@ -129,6 +150,9 @@ Agent 自行决定何时提交任务和更新。CLI 读取 `CODEX_THREAD_ID` 或
 | 操作 | CLI |
 | --- | --- |
 | 查询会话与任务 | `rex-board context`、`rex-board list` |
+| 查询卡片详情、版本和退回意见 | `rex-board show TASK_ID` |
+| 按当前版本提交操作 | `rex-board action TASK_ID '{"revision":3,"action":"comment","value":"已复测"}'` |
+| 上传文件或 PNG 数据流 | `rex-board attach TASK_ID FILE`、`rex-board attach TASK_ID - < image.png` |
 | 直接创建任务 | `rex-board create fix-search "修复搜索" "验证中文关键字匹配"` |
 | 在项目中创建任务 | `rex-board --project 移动端 create fix-login "修复登录"` |
 | 按项目查看本会话任务与草稿 | `rex-board --project 移动端 list`，未分组用 `rex-board --project "" list` |
@@ -167,6 +191,7 @@ rex.plugin {
 | `plugin/rex-board.lua` | Block 注册与生命周期 |
 | `plugin/rex-board/api.lua`、`model.lua`、`input.lua` | HTTP 请求、看板状态与输入处理 |
 | `plugin/rex-board/view.lua`、`lanes.lua`、`projects.lua`、`panels.lua`、`screen.lua` | 布局、卡片、项目选择器、弹窗与终端绘制 |
+| `menu.lua`、`manage.lua`、`collaboration.lua`、`panes.lua` | 表单、任务与看板管理、会话与协作、分屏同步 |
 | `plugin/rex-board/i18n.lua`、`en.lua`、`zh_cn.lua` | 语言选择与中英文文案 |
 
 修改文案时，两个语言包中的键名和格式占位符应保持一致。集成测试通过 Rex CLI 使用独立的 socket、临时 SQLite 和 HTTP 服务，覆盖语言切换、窄屏布局、任务创建、筛选、草稿和验收。

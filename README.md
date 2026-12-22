@@ -84,7 +84,7 @@ Press **L** on the board to switch between English (`en`) and Simplified Chinese
 
 New blocks use the `locale` option first, then the first nonempty variable in the Rex Server environment, checking `REX_BOARD_LOCALE`, `LC_ALL`, `LC_MESSAGES` and `LANG` in order. Chinese locales such as `zh_CN.UTF-8` select Simplified Chinese. English is the fallback. Existing boards from the Chinese-only plugin open in Chinese after the upgrade.
 
-Wide panes display **To do**, **In progress**, **In review** and **Done** together. Narrow panes show one column at a time. A task follows its latest progress update. For older tasks with only runs, the latest run determines the column.
+Version 0.12.0 starts with **To do**, **In progress**, **In review** and **Done**. Press **B** to switch boards or manage columns. A narrow pane shows cards from one column at a time. Manual moves and agent updates set the task column. Legacy cards with only runs follow the latest run until the first move or progress update.
 
 When you return to a board tab, it draws the cached cards first and checks for changes if the last refresh was at least a second ago. The board also checks every five seconds and keeps the last snapshot visible while offline.
 
@@ -92,6 +92,17 @@ Cards show the most recent progress message or review result, including after ac
 
 | Action | Controls |
 | --- | --- |
+| Open actions and type to filter | H or Shift+/, Esc to dismiss |
+| Create, switch or rename boards, manage columns or remove empty custom columns | B or click the board name |
+| Edit title, description, priority, labels, assignee and due date | E, Tab to switch, Enter to save |
+| Move between columns or boards, reorder within a column | M |
+| Archive or restore | X to confirm archive, U to pick a card to restore |
+| Follow selection in a right-hand detail pane | V, then Esc or Enter in the pane to return |
+| Find sessions, assign roles, find linked tasks, set or open a Rex terminal | S |
+| Manage parent, child, blocking and related tasks | G |
+| Add, edit or delete comments | C |
+| Upload, download or remove files | F |
+| Request changes to work in review | Z, enter feedback and let the agent resubmit |
 | Filter projects | P, type to search, ↑ / ↓ to select, Enter to apply, Esc to cancel |
 | Edit a task’s project | P in task details, Enter to save |
 | Change column | ← / → or Tab / Shift+Tab |
@@ -114,6 +125,16 @@ rex block call -b BLOCK_ID snapshot '{}'
 rex capture -b BLOCK_ID --trim
 ```
 
+## Upgrades, sessions and files
+
+Back up SQLite and the adjacent `<database path>.attachments/` directory. Start the new service with the original `-db` path, update the CLI, skill and all Lua files, then reload Rex configuration. Startup assigns existing tasks to the default board with searchable references such as `RB-001`, preserving IDs and history. On an edit conflict, exit the form and press **R** before reopening it.
+
+Press **S** and type Codex, Agy, a runtime name or a session ID. Assign an origin, executor, reviewer or related session. Select a session to see its linked cards. The CLI registers `REX_BLOCK` automatically. Use `rex-board --block block:UUID context` to specify it or **Set Rex terminal** to connect an older session. The picker and jump action operate inside the current Rex session. The last session registered for a terminal owns its jump target. Unlinking preserves history.
+
+**F** uses absolute paths on the Rex Server host. Each file can be up to 32 MiB. Linux file operations use curl and GNU coreutils. Choose a new path for downloads. The daemon stores file content in the attachments directory and records the name, size and SHA-256 in SQLite.
+
+On your Mac, copy an image and run `bash scripts/copy-image.sh` in a local checkout. It replaces the clipboard image with a PNG data URL. In Rex choose **F → Upload file**, paste, check the size and press Enter. This bridge uses the Rex text paste event. For large images, upload through the CLI.
+
 ## Agent CLI
 
 Install the CLI and optional skill on the agent host. Add `~/.local/bin` to `PATH`. Set `REX_BOARD_URL` to connect to a service other than `http://127.0.0.1:4318`.
@@ -129,6 +150,9 @@ The agent chooses when to submit work. The CLI reads `CODEX_THREAD_ID` or `ANTIG
 | Action | Command |
 | --- | --- |
 | Inspect session and tasks | `rex-board context`, `rex-board list` |
+| Read a card, revision and review feedback | `rex-board show TASK_ID` |
+| Submit an action using the current revision | `rex-board action TASK_ID '{"revision":3,"action":"comment","value":"Retested"}'` |
+| Upload a file or stream PNG bytes | `rex-board attach TASK_ID FILE`, `rex-board attach TASK_ID - < image.png` |
 | Create a task | `rex-board create fix-search "Fix search" "Test Chinese keywords"` |
 | Create in a project | `rex-board --project Mobile create fix-login "Fix sign-in"` |
 | List this session’s tasks and drafts by project | `rex-board --project Mobile list`, `rex-board --project "" list` for ungrouped items |
@@ -167,6 +191,7 @@ rex.plugin {
 | `plugin/rex-board.lua` | Block registration and lifecycle |
 | `plugin/rex-board/api.lua`, `model.lua`, `input.lua` | HTTP requests, board state and input handling |
 | `plugin/rex-board/view.lua`, `lanes.lua`, `projects.lua`, `panels.lua`, `screen.lua` | Layout, cards, project picker, dialogs and terminal drawing |
+| `menu.lua`, `manage.lua`, `collaboration.lua`, `panes.lua` | Forms, board and task management, sessions, collaboration and split synchronization |
 | `plugin/rex-board/i18n.lua`, `en.lua`, `zh_cn.lua` | Locale selection and translations |
 
 Keep message keys and format placeholders aligned across the two catalogs. The integration test uses the Rex CLI, a private socket, a temporary SQLite database and an HTTP test server. It covers language switching, narrow layouts, task creation, filtering, drafts and acceptance.
