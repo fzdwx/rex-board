@@ -24,6 +24,7 @@ type Server struct {
 
 func (server *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	server.trackingRoutes(mux)
 	mux.HandleFunc("POST /api/runtimes", server.createRuntime)
 	mux.HandleFunc("GET /api/runtimes", server.listRuntimes)
 	mux.HandleFunc("GET /api/runtimes/{runtimeID}", server.getRuntime)
@@ -104,10 +105,13 @@ func (server *Server) listTasks(response http.ResponseWriter, request *http.Requ
 
 type boardTask struct {
 	domain.Task
-	Runs []domain.TaskRun `json:"runs"`
+	Updates []domain.Update  `json:"updates,omitempty"`
+	Runs    []domain.TaskRun `json:"runs"`
 }
 
 type boardSnapshot struct {
+	Drafts      []domain.Proposal       `json:"drafts"`
+	Policies    []domain.Policy         `json:"policies"`
 	GeneratedAt time.Time               `json:"generated_at"`
 	Tasks       []boardTask             `json:"tasks"`
 	Runtimes    []domain.AgentRuntime   `json:"runtimes"`
@@ -126,6 +130,21 @@ func (server *Server) getBoard(response http.ResponseWriter, request *http.Reque
 		Runtimes:    make([]domain.AgentRuntime, 0),
 		Sessions:    make([]domain.RuntimeSession, 0),
 	}
+	board.Drafts, err = server.Store.Drafts(request.Context())
+	if err != nil {
+		trackingResponse(response, nil, err)
+		return
+	}
+	board.Policies, err = server.Store.Policies(request.Context())
+	if err != nil {
+		trackingResponse(response, nil, err)
+		return
+	}
+	updates, err := server.Store.Updates(request.Context())
+	if err != nil {
+		trackingResponse(response, nil, err)
+		return
+	}
 	for _, task := range tasks {
 		runs, runErr := server.Store.ListTaskRuns(request.Context(), task.ID)
 		if runErr != nil {
@@ -135,7 +154,7 @@ func (server *Server) getBoard(response http.ResponseWriter, request *http.Reque
 		if runs == nil {
 			runs = make([]domain.TaskRun, 0)
 		}
-		board.Tasks = append(board.Tasks, boardTask{Task: task, Runs: runs})
+		board.Tasks = append(board.Tasks, boardTask{Task: task, Runs: runs, Updates: updates[task.ID]})
 	}
 	board.Runtimes, err = server.Store.ListRuntimes(request.Context())
 	if err != nil {
@@ -192,6 +211,9 @@ func (server *Server) createRun(response http.ResponseWriter, request *http.Requ
 			return
 		}
 		existingSession = &session
+		if runtime.Workspace == "" {
+			runtime.Workspace = session.Workspace
+		}
 	}
 	run, err := server.Store.CreateRun(request.Context(), domain.TaskRun{TaskID: request.PathValue("taskID"), RuntimeID: runtime.ID, SessionID: input.SessionID, Prompt: input.Prompt})
 	if err != nil {
@@ -220,7 +242,10 @@ func (server *Server) startRun(run domain.TaskRun, runtime domain.AgentRuntime, 
 
 func (server *Server) executeRun(ctx context.Context, run domain.TaskRun, runtime domain.AgentRuntime, existingSession *domain.RuntimeSession) {
 	defer server.removeActiveRun(run.ID)
-	result, err := server.Runner.ExecuteWithEvents(ctx, agent.ExecutionRequest{Runtime: runtime, ExistingSession: existingSession, Prompt: run.Prompt}, func(event agent.Event) {
+	result, err := server.Runner.ExecuteWithEvents(ctx, agent.ExecutionRequest{
+		RunID: run.ID, TaskID: run.TaskID, Runtime: runtime,
+		ExistingSession: existingSession, Prompt: run.Prompt,
+	}, func(event agent.Event) {
 		_, _ = server.Store.RecordRunEvent(context.Background(), domain.TaskRunEvent{
 			RunID: run.ID, Sequence: event.Sequence, Type: event.Type, RawJSON: event.RawJSON,
 			Text: event.Text, ProviderSessionID: event.ProviderSessionID,

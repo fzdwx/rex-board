@@ -13,6 +13,8 @@ import (
 )
 
 type ExecutionRequest struct {
+	RunID           string
+	TaskID          string
 	Runtime         domain.AgentRuntime
 	ExistingSession *domain.RuntimeSession
 	Prompt          string
@@ -58,6 +60,11 @@ func (Runner) ExecuteWithEvents(ctx context.Context, request ExecutionRequest, o
 	process := exec.CommandContext(ctx, command.Executable, command.Args...)
 	if request.Runtime.Workspace != "" {
 		process.Dir = request.Runtime.Workspace
+	}
+	if request.TaskID != "" {
+		process.Env = append(process.Environ(),
+			"REX_BOARD_TASK_ID="+request.TaskID, "REX_BOARD_RUN_ID="+request.RunID,
+			"REX_BOARD_RUNTIME_ID="+request.Runtime.ID, "REX_BOARD_PROVIDER="+string(request.Runtime.Provider))
 	}
 	stdout, err := process.StdoutPipe()
 	if err != nil {

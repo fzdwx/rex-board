@@ -13,9 +13,9 @@ Rex 看板系统的独立服务，从零开始实现。
 
 ## 看板
 
-Rex Board 用 Rex 的 `rex.block_type` 和 `rex.tui` 在标签页里绘制看板。宽屏并排显示三栏，小分屏可切换当前列。点击卡片或按 Enter 查看完整描述、每次执行使用的 runtime、会话 ID、指令、结果和错误。
+Rex Board 用 Rex 的 `rex.block_type` 和 `rex.tui` 在标签页里绘制看板。宽屏并排显示四栏，小分屏可切换当前列。点击卡片或按 Enter 查看完整描述、每次执行使用的 runtime、会话 ID、指令、结果和错误。
 
-列由最新一次执行决定。没有执行记录的任务在「待办」，失败和取消的任务也回到这一栏，并显示具体结果。排队和运行中的任务在「进行中」，执行成功后进入「已完成」。看板每 5 秒读取一次服务端数据，断开连接时显示上一次成功同步的数据。
+Agent 建卡后按任务进度进入「待办」「进行中」「待验收」「已完成」。验收通过由用户决定。兼容早期仅有执行记录的任务，这类卡片沿用最新一次 Run 归列。看板每 5 秒读取一次服务端数据，断开连接时显示上一次成功同步的数据。
 
 | 操作 | 快捷键 |
 | --- | --- |
@@ -24,6 +24,9 @@ Rex Board 用 Rex 的 `rex.block_type` 和 `rex.tui` 在标签页里绘制看板
 | 新建任务 | N，Tab 切换标题和描述，Enter 保存 |
 | 搜索标题、描述、任务 ID、Agent 或会话 ID | / 或 Ctrl+F，Enter 保留筛选，Esc 取消或清除 |
 | 查看任务详情 | Enter，↑ / ↓ 滚动，Y 复制任务 ID，Esc 返回 |
+| 建卡模式 | M 打开，↑ ↓ 选择范围，1 自动，2 先确认，3 手动，0 恢复继承 |
+| 待确认草稿 | D 打开，↑ ↓ 选择，Enter 建卡，X 放弃 |
+| 验收通过 | 在待验收任务详情里按 A |
 | 刷新数据 | R |
 | 切换浅色和深色主题 | T |
 
@@ -91,6 +94,34 @@ rex block call -b BLOCK_ID status '{}'
 rex block call -b BLOCK_ID snapshot '{}'
 rex capture -b BLOCK_ID --trim
 ```
+
+## Agent 自动建卡
+
+在运行 Agent 的机器安装命令行和配套 Skill，确保命令在 PATH 中。服务端和插件需同时更新。
+
+```bash
+go build -o ~/.local/bin/rex-board ./cmd/rex-board
+mkdir -p ~/.agents/skills
+cp -R skills/rex-board ~/.agents/skills/
+```
+
+在 Codex 和 Agy 的个人指令中加入一条规则，要求在明确的开发任务及后续修改中使用 `rex-board` Skill。Agent 判断请求是否属于开发工作，按需调用 CLI。普通问答和设计讨论跳过建卡。已有会话需要加载新规则，或者明确要求使用该 Skill。CLI 默认访问本机 4318 端口，可用 `REX_BOARD_URL` 指定服务。
+
+服务按 Session、Runtime、Provider、全局的顺序采用首个显式设置，默认自动。设置持久化在 SQLite。手动模式仅在用户明确要求时调用 `create`。半自动模式生成独立草稿，用户确认后创建卡片。确认针对建卡，任务执行仍由原会话负责。自动模式直接建卡并关联当前会话。已有任务的进度和验收独立于建卡策略。
+
+```bash
+rex-board context
+rex-board mode auto global
+rex-board mode confirm provider agy
+rex-board mode manual
+rex-board mode inherit
+rex-board list
+rex-board track fix-search "修复搜索" "验证中文关键字匹配"
+rex-board progress TASK_ID "已定位问题"
+rex-board review TASK_ID "已修复，回归测试通过"
+```
+
+命令读取 `CODEX_THREAD_ID` 或 `ANTIGRAVITY_CONVERSATION_ID`，也可显式指定 `--provider codex --thread THREAD_ID`。默认按主机和 Provider 注册本地 Runtime，`--runtime ID` 可指定已有 Runtime。一个会话可以处理多张任务卡，同一需求重试时复用请求键、标题和描述。执行 `rex-board --help` 查看全部命令。
 
 ## Agent 接入
 

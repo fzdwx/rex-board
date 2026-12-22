@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -73,5 +74,59 @@ func TestStoreListsRuntimesSessionsAndRunEvents(t *testing.T) {
 	events, err := store.ListRunEvents(ctx, run.ID)
 	if err != nil || len(events) != 1 || events[0].ID != event.ID || events[0].Text != "hello" {
 		t.Fatalf("unexpected events %#v, %v", events, err)
+	}
+}
+
+func TestConcurrentConfirmation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "board.sqlite")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := t.Context()
+	runtime, err := store.RegisterRuntime(ctx, domain.AgentRuntime{Provider: domain.RuntimeProviderCodex})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := store.FindOrCreateSession(ctx, runtime, "demo", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = store.SetPolicy(ctx, domain.Policy{Scope: "session", ID: session.ID, Mode: domain.Confirm})
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := store.Intake(ctx, domain.Intake{SessionID: session.ID, RequestID: "unique", Title: "Feature"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 8)
+	for range 8 {
+		go func() {
+			_, err := store.Decide(ctx, draft.ID, "created")
+			results <- err
+		}()
+	}
+	for range 8 {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err = store.Decide(ctx, draft.ID, "discarded"); !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	tasks, err := reopened.ListTasks(ctx)
+	if err != nil || len(tasks) != 1 {
+		t.Fatalf("tasks=%v, %v", tasks, err)
+	}
+	policy, err := reopened.Policy(ctx, session.ID)
+	if err != nil || policy.Mode != domain.Confirm {
+		t.Fatalf("policy=%v, %v", policy, err)
 	}
 }

@@ -124,4 +124,40 @@ func TestLuaBoard(t *testing.T) {
 	keys("esc")
 	resize(50, 18)
 	screen("检查会话")
+
+	keys("m")
+	screen("全局默认")
+	keys("down", "2")
+	screen("先确认")
+	keys("esc")
+	runtime, err := store.RegisterRuntime(t.Context(), domain.AgentRuntime{Provider: domain.RuntimeProviderCodex, Name: "Codex Test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread, err := store.UpsertSession(t.Context(), domain.RuntimeSession{RuntimeID: runtime.ID, ProviderSessionID: "demo-thread"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proposal, err := store.Intake(t.Context(), domain.Intake{SessionID: thread.ID, RequestID: "plan", Title: "确认后建卡"})
+	if err != nil || proposal.State != "draft" {
+		t.Fatalf("draft: %+v, %v", proposal, err)
+	}
+	keys("r", "d")
+	screen("待确认草稿")
+	keys("enter")
+	screen("demo-thread")
+	tasks, err = store.ListTasks(t.Context())
+	if err != nil || len(tasks) != 2 {
+		t.Fatalf("confirmation: %+v, %v", tasks, err)
+	}
+	err = store.UpdateTask(t.Context(), tasks[0].ID, domain.Update{State: "review", SessionID: thread.ID, Message: "验收说明"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys("r", "enter")
+	screen("任务详情 · 待验收")
+	screen("A 验收通过")
+	keys("a")
+	resize(148, 45)
+	screen("2 / 2 完成")
 }

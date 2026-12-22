@@ -29,7 +29,7 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("create database directory: %w", err)
 	}
 
-	database, err := sql.Open("sqlite3", path+"?_foreign_keys=on&_journal_mode=WAL")
+	database, err := sql.Open("sqlite3", path+"?_foreign_keys=on&_journal_mode=WAL&_txlock=immediate")
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite database: %w", err)
 	}
@@ -251,6 +251,12 @@ func (store *Store) ListSessions(ctx context.Context, runtimeID string) ([]domai
 }
 
 func (store *Store) CreateTask(ctx context.Context, task domain.Task) (domain.Task, error) {
+	return insertTask(ctx, store.database, task)
+}
+
+func insertTask(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, task domain.Task) (domain.Task, error) {
 	now := time.Now().UTC()
 	if task.ID == "" {
 		task.ID = newID("task")
@@ -259,7 +265,7 @@ func (store *Store) CreateTask(ctx context.Context, task domain.Task) (domain.Ta
 		task.CreatedAt = now
 	}
 	task.UpdatedAt = now
-	_, err := store.database.ExecContext(ctx, `INSERT INTO tasks (id, title, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`, task.ID, task.Title, task.Description, task.CreatedAt.Format(time.RFC3339Nano), task.UpdatedAt.Format(time.RFC3339Nano))
+	_, err := db.ExecContext(ctx, `INSERT INTO tasks (id, title, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`, task.ID, task.Title, task.Description, task.CreatedAt.Format(time.RFC3339Nano), task.UpdatedAt.Format(time.RFC3339Nano))
 	if err != nil {
 		return domain.Task{}, fmt.Errorf("save task: %w", err)
 	}
@@ -525,4 +531,32 @@ CREATE TABLE IF NOT EXISTS task_run_events (
 );
 
 CREATE INDEX IF NOT EXISTS task_run_events_run_id_idx ON task_run_events(run_id, sequence);
+
+CREATE TABLE IF NOT EXISTS tracking_policies (
+    scope TEXT NOT NULL CHECK (scope IN ('global','provider','runtime','session')),
+    id TEXT NOT NULL,
+    mode TEXT NOT NULL CHECK (mode IN ('manual','confirm','auto')),
+    PRIMARY KEY (scope,id)
+);
+
+CREATE TABLE IF NOT EXISTS proposals (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES runtime_sessions(id),
+    request_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('draft','created','discarded')),
+    task_id TEXT REFERENCES tasks(id),
+    UNIQUE (session_id,request_id)
+);
+
+CREATE TABLE IF NOT EXISTS task_updates (
+    id INTEGER PRIMARY KEY,
+    task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    session_id TEXT REFERENCES runtime_sessions(id),
+    state TEXT NOT NULL CHECK (state IN ('todo','in_progress','review','done')),
+    message TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS task_updates_task_idx ON task_updates(task_id,id);
 `

@@ -57,4 +57,16 @@ function api.create(block, title, description)
   return request(block, "/api/tasks", { title = trim(title), description = trim(description) })
 end
 
+function api.policy(block, row, mode)
+  return request(block, "/api/tracking/policy", { scope = row.scope, id = row.id, mode = mode })
+end
+
+function api.decide(block, id, state)
+  return request(block, "/api/tracking/drafts/" .. id, { state = state })
+end
+
+function api.accept(block, id)
+  return request(block, "/api/tasks/" .. id .. "/updates", { state = "done" })
+end
+
 return api

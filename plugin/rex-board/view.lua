@@ -3,12 +3,12 @@ local screen = require("rex-board.screen")
 local panels = require("rex-board.panels")
 
 local width = rex.text.width
-local names = { "待办", "进行中", "已完成" }
-local icons = { "○", "◐", "✓" }
+local names = { "待办", "进行中", "待验收", "已完成" }
+local icons = { "○", "◐", "◇", "✓" }
 
 local function laneColors(c, lane)
   if lane == 2 then return c.active, c.activeTint end
-  if lane == 3 then return c.success, c.successTint end
+  if lane == 4 then return c.success, c.successTint end
   return c.accent, c.tint
 end
 
@@ -51,7 +51,7 @@ local function header(s, x, w, height)
   end
 
   if searchX - x >= 48 and cache.synced then
-    local done, total = #cache.lanes[3], cache.count
+    local done, total = #cache.lanes[4], cache.count
     local bar = math.max(0, math.floor(12 * done / math.max(total, 1)))
     s:write(x + 21, y, string.rep("━", 12), c.line, c.paper)
     s:write(x + 21, y, string.rep("━", bar), c.success, c.paper)
@@ -80,8 +80,13 @@ local function footer(s, x, w, h)
 
   local hints = {
     { "← →", "切列" }, { "↑ ↓", "选任务" }, { "Enter", "详情", "enter" },
-    { "R", "刷新", "r" }, { "T", s.state.theme == "dark" and "浅色" or "深色", "t" },
+    { "M", "建卡模式", "m" }, { "R", "刷新", "r" }, { "T", s.state.theme == "dark" and "浅色" or "深色", "t" },
   }
+  if #cache.drafts > 0 then
+    table.insert(hints, 1, { "D", "待确认 " .. #cache.drafts, "d" })
+  elseif w < 58 then
+    table.insert(hints, 1, table.remove(hints, 4))
+  end
   if cache.mode == "search" then
     hints = { { "Enter", "筛选", "enter" }, { "Esc", "取消", "esc" } }
   elseif cache.query ~= "" then
@@ -110,6 +115,7 @@ local function laneHeader(s, x, y, w, h, lane, compact)
   s:hit(x, y, w, h, "lane", lane)
   if compact then
     local title = names[lane] .. " " .. count
+    if width(title) > w then title = names[lane] end
     s:center(x, row, w, title, active and fg or c.body, bg, true)
     return
   end
@@ -127,7 +133,7 @@ end
 local function emptyLane(s, x, y, w, h, lane)
   local c, cache = s.colors, s.cache
   local fg, tint = laneColors(c, lane)
-  local label = ({ "暂无待办任务", "暂无执行中的任务", "还没有已完成的任务" })[lane]
+  local label = ({ "暂无待办任务", "暂无执行中的任务", "暂无待验收任务", "还没有已完成的任务" })[lane]
   if cache.query ~= "" then label = "没有匹配的任务" end
   if not cache.synced then label = cache.error and "等待重新连接" or "正在读取任务" end
   if h >= 7 then
@@ -145,6 +151,13 @@ end
 
 local function cardFooter(s, card, x, y, w)
   local c, run = s.colors, card.runs[1]
+  if card.origin and not run then
+    local runtime = s.cache.runtimes[card.origin.runtime_id]
+    local label = runtime and runtime.provider or "Agent"
+    local color = laneColors(c, card.status.lane)
+    s:write(x, y, label .. " · " .. card.origin.provider_session_id, color, c.paper, false, w)
+    return
+  end
   if not run then
     s:write(x, y, "未分配 Agent", c.muted, c.paper)
     return
@@ -233,13 +246,13 @@ local function laneBody(s, x, y, w, h, lane, cardHeight)
 end
 
 local function lanes(s, x, y, w, h)
-  local compact = w < 87
+  local compact = w < 112
   local gap = w >= 126 and 3 or 1
   local headerH = h >= 10 and 3 or 1
   local padding = h >= 12 and 1 or 0
   local available = h - headerH - padding
   local list = s.cache.lanes
-  local maxCount = math.max(1, #list[1], #list[2], #list[3])
+  local maxCount = math.max(1, #list[1], #list[2], #list[3], #list[4])
   local minHeight = available >= 17 and 8 or 6
   local rows = math.max(1, math.floor((available + 1) / (minHeight + 1)))
   s.cache.pageSize = math.min(rows, maxCount)
@@ -247,9 +260,10 @@ local function lanes(s, x, y, w, h)
   local bodyH = math.min(available, maxCount * (cardH + 1))
   local bodyY = y + headerH + padding
   s.cache.regions = {}
-  for lane = 1, 3 do
-    local start = math.floor((w + gap) * (lane - 1) / 3)
-    local finish = math.floor((w + gap) * lane / 3) - gap
+  if compact then gap = 0 end
+  for lane = 1, #list do
+    local start = math.floor((w + gap) * (lane - 1) / #list)
+    local finish = math.floor((w + gap) * lane / #list) - gap
     local laneX, laneW = x + start, finish - start
     laneHeader(s, laneX, y, laneW, headerH, lane, compact)
     if not compact then
@@ -273,7 +287,7 @@ return function(block, frame)
       "请放大窗口至 34 × 10", c.body, c.canvas)
     return
   end
-  if s.cache.mode == "new" or s.cache.mode == "detail" then
+  if s.cache.mode ~= "board" and s.cache.mode ~= "search" then
     panels.draw(s)
     return
   end
