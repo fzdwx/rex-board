@@ -11,15 +11,21 @@ Rex 看板系统的独立服务，从零开始实现。
 - `codex` 使用 Codex CLI 的 `exec` 和 `resume` 工作流
 - `agy` 使用 Google Antigravity CLI 的 headless prompt 和 conversation resume 工作流
 
-## 当前状态
+## 看板
 
-仓库目前包含一个 Go HTTP 服务、SQLite schema、runtime/session 数据模型、Codex/Agy command adapter 和可被 Rex 直接加载的 Block Plugin。
+Rex Board 用 Rex 的 `rex.block_type` 和 `rex.tui` 在标签页里绘制看板。宽屏并排显示三栏，小分屏可切换当前列。点击卡片或按 Enter 查看完整描述、每次执行使用的 runtime、会话 ID、指令、结果和错误。
 
-Block Plugin 的 creator 是 `com.fzdwx.rex-board`，flavor 是 `com.fzdwx.rex-board.board`。它实现了 Rex 的 JSONL 插件控制协议，支持 block 创建、恢复、事件 ack、heartbeat、调用、快照和关闭。Block 的 `snapshot`、`board` 方法会读取 `rex-boardd` 的 `/api/board`，返回任务、运行记录、agent runtime 和 runtime session。
+列由最新一次执行决定。没有执行记录的任务在「待办」，失败和取消的任务也回到这一栏，并显示具体结果。排队和运行中的任务在「进行中」，执行成功后进入「已完成」。看板每 5 秒读取一次服务端数据，断开连接时显示上一次成功同步的数据。
 
-当前 flavor 同时提供控制面和 Rex terminal UI。Rex 打开 block 的 terminal stream 后，插件通过 Rex plugin data endpoint 持续发送看板终端画面。画面包含任务状态、关联的 runtime 和 provider session。
-
-插件会把 block options 写入 Rex 提供的 snapshot 目录，并在 block restore 时读取。这样 block 重启后仍能使用原来的 `api_url` 配置。
+| 操作 | 快捷键 |
+| --- | --- |
+| 选择列 | ← / → 或 Tab / Shift+Tab |
+| 选择任务 | ↑ / ↓，也可用鼠标滚轮 |
+| 新建任务 | N，Tab 切换标题和描述，Enter 保存 |
+| 搜索标题、描述、任务 ID、Agent 或会话 ID | / 或 Ctrl+F，Enter 保留筛选，Esc 取消或清除 |
+| 查看任务详情 | Enter，↑ / ↓ 滚动，Y 复制任务 ID，Esc 返回 |
+| 刷新数据 | R |
+| 切换浅色和深色主题 | T |
 
 ## 运行
 
@@ -31,6 +37,59 @@ go run ./cmd/rex-boardd
 
 ```bash
 curl http://127.0.0.1:4318/healthz
+```
+
+## 安装 Lua Block
+
+在运行 Rex Server 的机器上安装。已在 Rex Server `1.1.0-preview.2`（API 64）验证，需要服务端能执行 `curl`。从仓库根目录复制入口和模块到 `init.lua` 所在目录。
+
+```bash
+config_file="${REX_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/rex/init.lua}"
+config_dir="$(dirname "$config_file")"
+mkdir -p "$config_dir/rex-board"
+cp plugin/rex-board.lua "$config_dir/"
+cp plugin/rex-board/*.lua "$config_dir/rex-board/"
+```
+
+在 `init.lua` 加入下面的配置。从旧 Go 插件迁移时，替换同名的 `command` 注册段。两个版本使用相同的 creator 和 flavor，只启用一个实现。
+
+```lua
+rex.plugin {
+  name = "rex-board",
+  module = "rex-board"
+}
+```
+
+检查配置并热加载。已有的 Rex Board 标签页会就地恢复，保留 `api_url`。Lua 版本还会记住当前列、选中的任务和主题。
+
+```bash
+rex config check
+rex config reload
+rex block types --json
+```
+
+首次使用时，在目标会话中打开一个独立标签页。
+
+```bash
+rex do -e 'return rex.session.new_window{
+  window_label = "Rex Board UI",
+  layout = rex.layout.block{ flavor = "com.fzdwx.rex-board.board" }
+}'
+```
+
+如需在当前窗口分屏，或连接另一个服务，可用 `rex block new`。
+
+```bash
+rex block new com.fzdwx.rex-board.board '{"api_url":"http://127.0.0.1:4318"}' --json
+```
+
+使用 `rex block ls --json` 查到 Block ID 后可以检查插件版本、后端地址和任务快照。`board` 与 `snapshot` 均返回 `GET /api/board` 的完整数据。
+
+```bash
+rex block call -b BLOCK_ID ping '{}'
+rex block call -b BLOCK_ID status '{}'
+rex block call -b BLOCK_ID snapshot '{}'
+rex capture -b BLOCK_ID --trim
 ```
 
 ## Agent 接入
@@ -124,7 +183,9 @@ curl -X POST http://127.0.0.1:4318/api/runs/RUN_ID/cancel
 
 执行请求会在 `rex-boardd` 所在机器启动 runtime 的 CLI，并使用 runtime 记录的 `workspace`。`host` 字段用于标记 runtime 所属机器，当前不会自动通过 SSH 或 Rex 把执行转发到远端机器。要让另一台机器上的 agent 实际执行任务，需要在那台机器运行 `rex-boardd`，或者让它把执行结果通过 HTTP API 写入当前看板。
 
-构建 Rex 插件。
+## 旧版 Go 插件
+
+使用只支持外部进程 Block 的 Rex 版本时，可构建原来的只读终端看板。
 
 ```bash
 go build -o bin/rex-board-plugin ./cmd/rex-board-plugin
@@ -141,18 +202,19 @@ rex.plugin {
 }
 ```
 
-重启 Rex server 后，可以检查 creator 并创建 block。
+## 验证
+
+Lua 集成测试使用独立的 Rex socket、临时 SQLite 和 HTTP 服务，验证中文输入、任务创建、按最新执行归列、搜索和窗口缩放。
 
 ```bash
-rex block types --json
-rex block new com.fzdwx.rex-board.board --json
-rex block call -b BLOCK_ID snapshot '{}'
-rex capture -b BLOCK_ID --trim --unwrap
+go test ./...
+go test -tags rex_integration ./internal/rexplugin -run TestLuaBoard -count=1
 ```
 
 ## 目录结构
 
 ```text
 cmd/rex-boardd/   服务入口
+plugin/           Rex Lua 看板入口和模块
 data/             本地 SQLite 数据文件目录
 ```

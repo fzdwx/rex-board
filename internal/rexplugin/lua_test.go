@@ -1,0 +1,127 @@
+//go:build rex_integration
+
+package rexplugin
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fzdwx/rex-board/internal/domain"
+	"github.com/fzdwx/rex-board/internal/httpapi"
+	"github.com/fzdwx/rex-board/internal/storage"
+)
+
+// Exercise the preview Lua callbacks in a real, isolated Rex process. The Go
+// plugin protocol tests cannot detect incompatible changes to rex.tui.
+func TestLuaBoard(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS("../../plugin")); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(dir, "init.lua")
+	if err := os.WriteFile(config, []byte(`rex.plugin { name = "rex-board", module = "rex-board" }`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := storage.Open(filepath.Join(dir, "board.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	api := httptest.NewServer((&httpapi.Server{Store: store}).Handler())
+	defer api.Close()
+
+	socket := "unix://" + filepath.Join(dir, "rex.sock")
+	rex := func(args ...string) string {
+		t.Helper()
+		args = append([]string{"-S", socket, "--autostart=false"}, args...)
+		output, err := exec.Command("rex", args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("rex %v: %v\n%s", args, err, output)
+		}
+		return string(output)
+	}
+
+	rex("server", "start", "--state-dir", filepath.Join(dir, "state"), "--config", config, "--restore=false", "--json")
+	defer rex("server", "stop")
+	waitFor := func(needle string, args ...string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			output := rex(args...)
+			if strings.Contains(output, needle) {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("expected %q in %s", needle, output)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+
+	waitFor(FlavorName, "block", "types", "--json")
+	layout := fmt.Sprintf(`{"initial_windows":[{"layout":{"block":{"flavor":%q,"options":{"api_url":%q}}}}]}`, FlavorName, api.URL)
+	var session struct {
+		ID      string `json:"session_id"`
+		Windows []struct {
+			Blocks []string `json:"block_ids"`
+		} `json:"initial_windows"`
+	}
+	if err := json.Unmarshal([]byte(rex("api", "call", "session.create", layout)), &session); err != nil {
+		t.Fatal(err)
+	}
+	target := []string{"-s", session.ID, "-b", session.Windows[0].Blocks[0]}
+	screen := func(text string) {
+		t.Helper()
+		waitFor(text, append([]string{"capture", "--trim"}, target...)...)
+	}
+	keys := func(names ...string) {
+		t.Helper()
+		rex(append(append([]string{"send-key"}, target...), names...)...)
+	}
+	resize := func(width, height int) {
+		t.Helper()
+		size := fmt.Sprintf(`{"columns":%d,"rows":%d}`, width, height)
+		rex(append(append([]string{"block", "call"}, target...), "resize", size)...)
+	}
+
+	resize(148, 45)
+	screen("暂无待办任务")
+	keys("n", "enter")
+	screen("请填写任务标题")
+	rex(append([]string{"send", "检查会话"}, target...)...)
+	keys("tab")
+	rex(append([]string{"send", "--submit", "验证中文输入"}, target...)...)
+	screen("已创建任务")
+	screen("验证中文输入")
+	tasks, err := store.ListTasks(t.Context())
+	if err != nil || len(tasks) != 1 || tasks[0].Title != "检查会话" || tasks[0].Description != "验证中文输入" {
+		t.Fatalf("unexpected tasks in SQLite: %+v, %v", tasks, err)
+	}
+	for i, status := range []domain.RunStatus{domain.RunStatusFailed, domain.RunStatusSuccess} {
+		_, err := store.CreateRun(t.Context(), domain.TaskRun{
+			TaskID: tasks[0].ID, Status: status, CreatedAt: time.Unix(100+int64(i), 0).UTC(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys("r")
+	screen("1 / 1 完成")
+	keys("enter")
+	screen("任务详情 · 已完成")
+	screen("执行失败")
+	keys("esc", "/")
+	rex(append([]string{"send", "--submit", "找不到"}, target...)...)
+	screen("没有匹配的任务")
+	keys("esc")
+	resize(50, 18)
+	screen("检查会话")
+}
