@@ -1,0 +1,158 @@
+# Rex Board
+
+[English](README.md) · 简体中文
+
+Rex Board 是一个用 SQLite 存储数据的任务看板，可以在 Rex 标签页或分屏里打开。Agent 可通过 CLI 或 HTTP API 提交任务、草稿、进度和结果。一个会话可以处理多张任务卡，同一张卡也可以汇总多个会话的更新。
+
+打开任务详情，可以查看每次执行使用的运行环境、会话 ID、指令、结果和错误。当前支持 Codex 和 Agy（Google Antigravity）。
+
+## 快速开始
+
+### 启动服务
+
+在仓库根目录运行服务。构建需要 Go 和用于编译 SQLite 的 C 编译器。默认监听 `127.0.0.1:4318`，数据库默认写入 `data/rex-board.sqlite`。可用 `-addr` 和 `-db` 修改地址与数据库路径。
+
+```bash
+go run ./cmd/rex-boardd
+```
+
+保持服务运行，在另一个终端检查服务和数据库状态。
+
+```bash
+curl http://127.0.0.1:4318/healthz
+```
+
+### 安装 Lua Block
+
+在运行 Rex Server 的机器上，从仓库根目录执行以下命令。插件需要 `curl`，已在 Rex Server `1.1.0-preview.2`（API 64）验证。升级时一并复制入口和全部模块。
+
+```bash
+config_file="${REX_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/rex/init.lua}"
+config_dir="$(dirname "$config_file")"
+mkdir -p "$config_dir/rex-board"
+cp plugin/rex-board.lua "$config_dir/"
+cp plugin/rex-board/*.lua "$config_dir/rex-board/"
+```
+
+在 `init.lua` 加入下面的配置。旧版 Go 插件使用相同的 Block 类型，从旧版迁移时用这段配置替换原有的 `command` 注册段。
+
+```lua
+rex.plugin {
+  name = "rex-board",
+  module = "rex-board"
+}
+```
+
+检查配置并热加载。已有看板会在原标签页恢复，并保留服务地址、当前列、选中的任务、主题和语言。
+
+```bash
+rex config check
+rex config reload
+rex block types --json
+```
+
+### 打开看板
+
+在目标 Rex 会话中执行以下命令，新建一个独立标签页。
+
+```bash
+rex do -e 'return rex.session.new_window{
+  window_label = "Rex Board UI",
+  layout = rex.layout.block{ flavor = "com.fzdwx.rex-board.board" }
+}'
+```
+
+要在当前窗口分屏打开看板，可以同时指定服务地址和语言。
+
+```bash
+rex block new com.fzdwx.rex-board.board '{"api_url":"http://127.0.0.1:4318","locale":"zh-CN"}' --json
+```
+
+## 语言与操作
+
+在看板主界面按 **L** 切换简体中文（`zh-CN`）和英文（`en`）。每个 Block 单独保存语言，热加载后继续生效。语言设置仅影响界面文案，任务内容、Agent 输出和会话 ID 保留原文。
+
+新建 Block 时优先使用 `locale` 参数。省略时依次读取 Rex Server 进程环境里的 `REX_BOARD_LOCALE`、`LC_ALL`、`LC_MESSAGES`、`LANG`，取第一个非空值。`zh_CN.UTF-8` 等中文区域设置使用简体中文，其他情况默认英文。旧版中文看板升级后沿用中文。
+
+宽屏并排显示「待办」「进行中」「待验收」「已完成」四列，小分屏一次显示一列。任务按最近一次进度更新归列，只有执行记录的旧任务沿用最新一次 Run 归列。看板每 5 秒刷新，断开连接时显示上一次成功同步的数据。
+
+| 操作 | 快捷键 |
+| --- | --- |
+| 选择列 | ← / → 或 Tab / Shift+Tab |
+| 选择任务 | ↑ / ↓，也可用鼠标滚轮 |
+| 新建任务 | N，Tab 切换标题和描述，Enter 保存 |
+| 搜索标题、描述、任务 ID、Agent、会话 ID 或中英文状态 | / 或 Ctrl+F，Enter 保留筛选，Esc 取消或清除 |
+| 查看任务详情 | 点击卡片或按 Enter，↑ / ↓ 滚动，Y 复制任务 ID，Esc 返回 |
+| 待确认草稿 | D 打开，↑ ↓ 选择，Enter 建卡，X 放弃 |
+| 验收通过 | 在待验收任务详情里按 A |
+| 刷新数据 | R |
+| 切换浅色和深色主题 | T |
+| 切换语言 | L |
+
+使用 `rex block ls --json` 查找 Block ID。`status` 会返回当前语言和服务地址，`snapshot` 与 `board` 均返回 `GET /api/board` 的完整数据。
+
+```bash
+rex block call -b BLOCK_ID ping '{}'
+rex block call -b BLOCK_ID status '{}'
+rex block call -b BLOCK_ID snapshot '{}'
+rex capture -b BLOCK_ID --trim
+```
+
+## Agent 命令行
+
+在运行 Agent 的机器上安装 CLI 和可选的 Skill，将 `~/.local/bin` 加入 `PATH`。CLI 默认访问 `http://127.0.0.1:4318`，可用 `REX_BOARD_URL` 指定服务。
+
+```bash
+mkdir -p ~/.local/bin ~/.agents/skills
+go build -o ~/.local/bin/rex-board ./cmd/rex-board
+cp -R skills/rex-board ~/.agents/skills/
+```
+
+Agent 自行决定何时提交任务和更新。CLI 读取 `CODEX_THREAD_ID` 或 `ANTIGRAVITY_CONVERSATION_ID`，也可以用 `rex-board --provider codex --thread THREAD_ID context` 显式指定会话。默认按主机和 Provider 注册本地 Runtime，`--runtime ID` 可指定已有 Runtime。
+
+| 操作 | CLI |
+| --- | --- |
+| 查询会话与任务 | `rex-board context`、`rex-board list` |
+| 直接创建任务 | `rex-board create fix-search "修复搜索" "验证中文关键字匹配"` |
+| 仅提交草稿 | `rex-board draft search-idea "增加拼音搜索"` |
+| 确认或放弃草稿 | `rex-board confirm DRAFT_ID`、`rex-board discard DRAFT_ID` |
+| 更新已有卡片 | `rex-board progress TASK_ID "已定位问题"` |
+| 提交结果供验收 | `rex-board review TASK_ID "已修复，回归测试通过"` |
+
+同一会话内的不同任务使用不同的请求键。重试时复用原请求键、标题和描述，即可取回原记录。兼容命令 `track` 优先复用当前 Run 的任务，独立使用时等价于 `create`。执行 `rex-board --help` 查看全部命令。
+
+直接接入看板、注册 Runtime、启动与取消执行、恢复会话的示例见 [HTTP API 指南](docs/api.zh-CN.md)。
+
+## 旧版 Go 插件
+
+使用只支持外部进程 Block 的 Rex 版本时，可构建只读插件，并在 `init.lua` 中注册可执行文件的绝对路径。
+
+```bash
+go build -o bin/rex-board-plugin ./cmd/rex-board-plugin
+```
+
+```lua
+rex.plugin {
+  name = "rex-board",
+  command = {
+    "/absolute/path/to/rex-board/bin/rex-board-plugin"
+  }
+}
+```
+
+## 开发与验证
+
+| 路径 | 职责 |
+| --- | --- |
+| `cmd/rex-boardd/`、`cmd/rex-board/` | 服务端和 Agent 命令行 |
+| `plugin/rex-board.lua` | Block 注册与生命周期 |
+| `plugin/rex-board/api.lua`、`model.lua`、`input.lua` | HTTP 请求、看板状态与输入处理 |
+| `plugin/rex-board/view.lua`、`lanes.lua`、`panels.lua`、`screen.lua` | 布局、卡片、弹窗与终端绘制 |
+| `plugin/rex-board/i18n.lua`、`en.lua`、`zh_cn.lua` | 语言选择与中英文文案 |
+
+修改文案时，两个语言包中的键名和格式占位符应保持一致。集成测试通过 Rex CLI 使用独立的 socket、临时 SQLite 和 HTTP 服务，覆盖语言切换、窄屏布局、任务创建、筛选、草稿和验收。
+
+```bash
+go test ./...
+go test -tags rex_integration ./internal/rexplugin -run TestLuaBoard -count=1
+```

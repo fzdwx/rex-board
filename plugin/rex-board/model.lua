@@ -1,26 +1,28 @@
+local api = require("rex-board.api")
+local i18n = require("rex-board.i18n")
 local model = {}
 
 -- /api/board orders each task's runs by creation time, newest first.
 -- Old snapshots only carried runs. New cards have an independent workflow.
 local states = {
-  pending  = { lane = 1, label = "待办" },
-  failed   = { lane = 1, label = "执行失败" },
-  canceled = { lane = 1, label = "已取消" },
-  queued   = { lane = 2, label = "排队中" },
-  running  = { lane = 2, label = "执行中" },
-  success  = { lane = 4, label = "已完成" },
+  pending  = { lane = 1, key = "todo" },
+  failed   = { lane = 1, key = "failed" },
+  canceled = { lane = 1, key = "canceled" },
+  queued   = { lane = 2, key = "queued" },
+  running  = { lane = 2, key = "running" },
+  success  = { lane = 4, key = "done" },
 }
 
 model.workflow = {
-  todo = { lane = 1, label = "待办" },
-  in_progress = { lane = 2, label = "进行中" },
-  review = { lane = 3, label = "待验收" },
-  done = { lane = 4, label = "已完成" },
+  todo = { lane = 1, key = "todo" },
+  in_progress = { lane = 2, key = "in_progress" },
+  review = { lane = 3, key = "review" },
+  done = { lane = 4, key = "done" },
 }
 
 function model.status(run)
   if not run then return states.pending end
-  return states[run.status] or { lane = 1, label = "未知状态" }
+  return states[run.status] or { lane = 1, key = "unknown" }
 end
 
 function model.line(value)
@@ -60,7 +62,7 @@ function model.load(cache, board)
     local updates = task.updates or {}
     local status = updates[1] and model.workflow[updates[1].state] or model.status(runs[1])
     local ref = "#" .. task.id:gsub("^task_", ""):sub(1, 6):upper()
-    local terms = { task.id, ref, task.title, task.description or "", status.label }
+    local terms = { task.id, ref, task.title, task.description or "", i18n.searchTerms(status.key) }
     local latestSession
     for _, update in ipairs(updates) do
       local session = cache.sessions[update.session_id]
@@ -121,6 +123,16 @@ function model.filter(block, searching)
   end
   model.select(block, lane, matchRow or (searching and 1) or cache.row)
   if cache.mode == "detail" and not matchLane then cache.mode = "board" end
+end
+
+function model.refresh(block)
+  local cache = block.cache
+  local board, err = api.snapshot(block)
+  cache.error = err
+  if board then
+    model.load(cache, board)
+    model.filter(block, false)
+  end
 end
 
 return model

@@ -1,3 +1,4 @@
+local i18n = require("rex-board.i18n")
 local model = require("rex-board.model")
 
 local panels = {}
@@ -11,7 +12,7 @@ local function panel(s, w, h, title)
   s:fill(x, y, w, h, c.paper)
   local row = y + (h >= 13 and 1 or 0)
   s:fill(x, y, w, h >= 13 and 3 or 1, c.tint)
-  s:write(x + 2, row, title, c.accent, c.tint, true)
+  s:write(x + 2, row, title, c.accent, c.tint, true, w - 12)
   s:button(x + w - 9, row, 8, 1, "Esc  ×", c.body, c.tint, "esc")
   return x + 2, row + (h >= 13 and 3 or 1), y + h - (h >= 13 and 2 or 1)
 end
@@ -19,7 +20,7 @@ end
 local function newTask(s)
   local cache, c = s.cache, s.colors
   local w, h = math.min(s.width - 2, 72), math.min(s.height - 2, 19)
-  local x, y, bottom = panel(s, w, h, "新建任务")
+  local x, y, bottom = panel(s, w, h, s.t.newTask)
   local inputW = w - 4
   local inputH = h >= 17 and 3 or 1
   local gap = h >= 14 and 1 or 0
@@ -37,14 +38,15 @@ local function newTask(s)
     end
     y = y + inputH + 1 + gap
   end
-  field("title", "标题", cache.title)
-  field("description", "描述（可选）", cache.description)
+  field("title", s.t.title, cache.title)
+  field("description", s.t.description, cache.description)
   if cache.formError then
-    s:write(x, bottom - 1, cache.formError, c.danger, c.paper, false, inputW)
+    s:write(x, bottom - 1, i18n.error(s.t, cache.formError), c.danger, c.paper, false, inputW)
   end
-  local button = cache.saving and "正在创建…" or "Enter  创建"
-  s:button(x + inputW - 14, bottom, 14, 1, button, c.onButton, c.button, "enter")
-  s:write(x, bottom, "Tab 切换", c.muted, c.paper)
+  local button = cache.saving and s.t.creating or s.t.create
+  local buttonW = rex.text.width(button) + 2
+  s:button(x + inputW - buttonW, bottom, buttonW, 1, button, c.onButton, c.button, "enter")
+  s:write(x, bottom, s.t.nextField, c.muted, c.paper)
 end
 
 local function details(s, card, w)
@@ -71,60 +73,60 @@ local function details(s, card, w)
     paragraph(card.task.description)
   end
   space()
-  text("任务 ID   " .. card.task.id, c.muted)
-  text("创建时间  " .. model.date(card.task.created_at), c.muted)
+  text(string.format(s.t.taskID, card.task.id), c.muted)
+  text(string.format(s.t.createdAt, model.date(card.task.created_at)), c.muted)
   space()
   if card.latestSession then
     local runtime = s.cache.runtimes[card.latestSession.runtime_id]
-    text("最近更新  " .. (runtime and runtime.name or card.latestSession.runtime_id))
-    text("Session   " .. card.latestSession.provider_session_id)
+    text(string.format(s.t.latest, runtime and runtime.name or card.latestSession.runtime_id))
+    text(string.format(s.t.session, card.latestSession.provider_session_id))
     space()
-    text("任务进度", c.ink, true)
+    text(s.t.history, c.ink, true)
     for _, update in ipairs(card.updates) do
       local state = model.workflow[update.state]
-      text(model.date(update.created_at, "%m/%d %H:%M") .. "  " .. state.label, c.accent)
+      text(model.date(update.created_at, "%m/%d %H:%M") .. "  " .. s.t[state and state.key or "unknown"], c.accent)
       local session = s.cache.sessions[update.session_id]
       if session and session.id ~= card.latestSession.id then
-        text("Session   " .. session.provider_session_id, c.muted)
+        text(string.format(s.t.session, session.provider_session_id), c.muted)
       end
       paragraph(update.message)
     end
     if #card.runs == 0 then return lines end
     space()
   end
-  text("执行记录  " .. #card.runs, c.ink, true)
-  if #card.runs == 0 then text("尚未分配 Agent", c.muted) end
+  text(string.format(s.t.runs, #card.runs), c.ink, true)
+  if #card.runs == 0 then text(s.t.noAgent, c.muted) end
   for i, run in ipairs(card.runs) do
     local status = model.status(run)
     local provider, runtime, session = model.source(s.cache, run)
     local colors = { failed = c.danger, canceled = c.muted, success = c.success }
     space()
     text(string.format("%02d  %s  ·  %s", #card.runs - i + 1,
-      status.label, model.date(run.started_at or run.created_at)), colors[run.status] or c.active, true)
+      s.t[status.key], model.date(run.started_at or run.created_at)), colors[run.status] or c.active, true)
     local name = runtime
     if provider and not name:lower():find(provider:lower(), 1, true) then
       name = provider .. " · " .. name
     end
-    text("Runtime   " .. name)
-    if runtime ~= run.runtime_id then text("环境 ID   " .. model.line(run.runtime_id), c.muted) end
-    if session ~= "" then text("Session   " .. session) end
+    text(string.format(s.t.runtime, name))
+    if runtime ~= run.runtime_id then text(string.format(s.t.runtimeID, model.line(run.runtime_id)), c.muted) end
+    if session ~= "" then text(string.format(s.t.session, session)) end
     if run.session_id and run.session_id ~= "" and run.session_id ~= session then
-      text("内部 ID   " .. model.line(run.session_id), c.muted)
+      text(string.format(s.t.internalID, model.line(run.session_id)), c.muted)
     end
-    text("Run ID    " .. run.id, c.muted)
+    text(string.format(s.t.runID, run.id), c.muted)
     if run.prompt and run.prompt ~= "" then
       space()
-      text("执行指令", c.ink, true)
+      text(s.t.prompt, c.ink, true)
       paragraph(run.prompt)
     end
     if run.error_text and run.error_text ~= "" then
       space()
-      text("错误信息", c.danger, true)
+      text(s.t.error, c.danger, true)
       paragraph(run.error_text)
     end
     if run.result_text and run.result_text ~= "" then
       space()
-      text("执行结果", c.ink, true)
+      text(s.t.result, c.ink, true)
       paragraph(run.result_text)
     end
   end
@@ -137,7 +139,7 @@ local function detail(s)
   local w = math.min(s.width - 2, 88)
   local lines = details(s, card, w - 6)
   local h = math.min(s.height - 2, math.max(16, #lines + 7), 42)
-  local x, y, bottom = panel(s, w, h, "任务详情 · " .. card.status.label)
+  local x, y, bottom = panel(s, w, h, string.format(s.t.taskDetails, s.t[card.status.key]))
   local available = bottom - y - 1
   cache.detailPage = available
   cache.detailMax = math.max(0, #lines - available)
@@ -152,31 +154,33 @@ local function detail(s)
     local top = math.floor((available - thumb) * cache.scroll / cache.detailMax)
     s:fill(x + w - 5, y, 1, available, c.input)
     s:fill(x + w - 5, y + top, 1, thumb, c.accent)
-    s:write(x, bottom, "↑ ↓ 滚动", c.muted, c.paper)
+    if card.status ~= model.workflow.review then
+      s:write(x, bottom, s.t.scroll, c.muted, c.paper)
+    end
   end
   if cache.formError then
-    s:write(x, bottom - 1, cache.formError, c.danger, c.paper, false, w - 4)
+    s:write(x, bottom - 1, i18n.error(s.t, cache.formError), c.danger, c.paper, false, w - 4)
   end
   if card.status == model.workflow.review then
-    s:button(x, bottom, 12, 1, "A 验收通过", c.onButton, c.button, "a")
+    s:button(x, bottom, 12, 1, s.t.accept, c.onButton, c.button, "a")
   end
-  if card.status == model.workflow.review and w < 36 then return end
-  local label = cache.copied and "已复制" or "Y 复制任务 ID"
-  s:button(x + w - 19, bottom, 15, 1, label, c.accent, c.tint, "y")
+  local label = cache.copied and s.t.copied or s.t.copyID
+  local copyW = math.min(w - 17, rex.text.width(s.t.copyID) + 2)
+  s:button(x + w - 4 - copyW, bottom, copyW, 1, label, c.accent, c.tint, "y")
 end
 
 local function drafts(s)
   local cache, c = s.cache, s.colors
   local rows = cache.drafts
   local w, h = math.min(s.width - 2, 82), math.min(s.height - 2, 22)
-  local x, y, bottom = panel(s, w, h, "待确认草稿")
+  local x, y, bottom = panel(s, w, h, s.t.drafts)
   local selected = 1
   for i, row in ipairs(rows) do
     if row.id == cache.draftID then selected = i end
   end
   local row = rows[selected]
   if not row then
-    s:write(x, y, "暂无待确认草稿", c.body, c.paper)
+    s:write(x, y, s.t.noDrafts, c.body, c.paper)
     return
   end
   s:write(x, y, "↑↓ " .. selected .. " / " .. #rows, c.muted, c.paper)
@@ -189,10 +193,11 @@ local function drafts(s)
     if y + i + 1 >= bottom - 1 then break end
     s:write(x, y + i + 1, line, c.body, c.paper)
   end
-  s:button(x, bottom, 10, 1, "X 放弃", c.danger, c.dangerTint, "x")
-  s:button(x + w - 18, bottom, 14, 1, "Enter 确认", c.onButton, c.button, "enter")
+  local confirmW = rex.text.width(s.t.confirm) + 2
+  s:button(x, bottom, rex.text.width(s.t.discard) + 2, 1, s.t.discard, c.danger, c.dangerTint, "x")
+  s:button(x + w - 4 - confirmW, bottom, confirmW, 1, s.t.confirm, c.onButton, c.button, "enter")
   if cache.formError or cache.error then
-    s:write(x, bottom - 1, cache.formError or cache.error, c.danger, c.paper, false, w - 4)
+    s:write(x, bottom - 1, i18n.error(s.t, cache.formError or cache.error), c.danger, c.paper, false, w - 4)
   end
 end
 

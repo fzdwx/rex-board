@@ -1,0 +1,105 @@
+# Rex Board HTTP API
+
+[返回首页](../README.zh-CN.md) · [English](api.md)
+
+Agent 可以直接向 `rex-boardd` 发送请求。下面的示例使用默认服务地址、`curl` 和 `jq`。
+
+## 从已有 Agent 会话提交进度
+
+使用 `Content-Type: application/json` 发送 JSON。一个会话可以提交多个任务，多个会话也可以更新同一张任务卡。
+
+| POST 接口 | 请求与结果 |
+| --- | --- |
+| `/api/tracking/context` | 传入 `provider`（`codex` 或 `agy`）和 `provider_session_id`，可选传入 `runtime_id`、`host`、`workspace`。后续请求使用返回的 `session_id`。 |
+| `/api/tracking/intake` | 传入 `session_id`、`request_id`、`title` 和可选的 `description`。提交草稿时额外传入 `"draft": true`。同一会话内使用相同请求键和内容重试可取回原记录。 |
+| `/api/tracking/drafts/{id}` | 将 `state` 设为 `created` 确认建卡，或设为 `discarded` 放弃草稿。 |
+| `/api/tasks/{taskID}/updates` | 传入 `session_id`、`state`（`in_progress` 或 `review`）和 `message`。提交验收时需附上结果，由用户在 Rex 中验收。 |
+
+读取完整看板，包括任务、草稿、运行环境和会话。
+
+```bash
+curl http://127.0.0.1:4318/api/board
+```
+
+## 注册运行环境
+
+使用稳定的 ID 可以在重启后更新同一条 Runtime 记录。`workspace` 填写服务端机器上已有的目录。注册 Agy 时，按实际环境修改 ID 和名称，将 `provider` 和 `executable` 改为 `agy`。
+
+```bash
+curl -X POST http://127.0.0.1:4318/api/runtimes \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "id": "runtime:codex:mac-mini",
+    "provider": "codex",
+    "name": "Codex on Mac mini",
+    "executable": "codex",
+    "version": "1.0.0",
+    "workspace": "/Users/me/workspace",
+    "host": "mac-mini",
+    "capabilities": {
+      "resume": true,
+      "json_events": true
+    }
+  }'
+```
+
+## 启动执行并查询记录
+
+创建任务并使用返回的 ID 在指定 Runtime 上发起执行。
+
+```bash
+task_id=$(curl -s -X POST http://127.0.0.1:4318/api/tasks \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "title": "实现用户登录",
+    "description": "完成登录接口、会话保存和测试"
+  }' | jq -r .id)
+
+curl -X POST "http://127.0.0.1:4318/api/tasks/$task_id/runs" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "runtime_id": "runtime:codex:mac-mini",
+    "prompt": "实现用户登录功能，并运行相关测试"
+  }'
+```
+
+服务会调用 `codex exec --json` 或 `agy -p PROMPT --output-format json`，将输出逐条保存为执行事件。用返回的执行 ID 替换 `RUN_ID`。
+
+```bash
+curl http://127.0.0.1:4318/api/runs/RUN_ID
+curl http://127.0.0.1:4318/api/runs/RUN_ID/events
+```
+
+## 恢复会话
+
+CLI 返回 Provider 会话 ID 后，服务会创建或更新对应的 Runtime 会话。按运行环境查询会话列表。
+
+```bash
+curl 'http://127.0.0.1:4318/api/sessions?runtime_id=runtime:codex:mac-mini'
+```
+
+下次执行时，将会话记录的内部 `id` 填入 `session_id`。`provider_session_id` 保存 Codex thread ID 或 Agy conversation ID，服务将它传给 `codex exec resume PROVIDER_SESSION_ID --json` 或 `agy --conversation PROVIDER_SESSION_ID -p PROMPT --output-format json`。
+
+```bash
+curl -X POST "http://127.0.0.1:4318/api/tasks/$task_id/runs" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "runtime_id": "runtime:codex:mac-mini",
+    "session_id": "SESSION_ID",
+    "prompt": "继续处理登录测试失败的问题"
+  }'
+```
+
+## 取消执行
+
+执行状态包括 `queued`、`running`、`success`、`failed` 和 `canceled`。可用下面的命令取消仍在运行的任务。
+
+```bash
+curl -X POST http://127.0.0.1:4318/api/runs/RUN_ID/cancel
+```
+
+## 执行主机与网络访问
+
+服务在本机启动 Runtime 的 CLI，使用配置的工作目录。`host` 字段用于标记所属机器。如需远程执行，可在目标机器运行 `rex-boardd`，或者由已有 Agent 通过 HTTP 提交结果。
+
+`rex-boardd` 默认只监听本机回环地址。当前 API 没有内置认证。使用 `-addr 0.0.0.0:4318` 等设置让其他机器访问时，请在网络入口限制访问。

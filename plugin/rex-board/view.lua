@@ -1,16 +1,9 @@
-local model = require("rex-board.model")
+local i18n = require("rex-board.i18n")
+local lanes = require("rex-board.lanes")
 local screen = require("rex-board.screen")
 local panels = require("rex-board.panels")
 
 local width = rex.text.width
-local names = { "待办", "进行中", "待验收", "已完成" }
-local icons = { "○", "◐", "◇", "✓" }
-
-local function laneColors(c, lane)
-  if lane == 2 then return c.active, c.activeTint end
-  if lane == 4 then return c.success, c.successTint end
-  return c.accent, c.tint
-end
 
 local function header(s, x, w, height)
   local c, cache = s.colors, s.cache
@@ -29,7 +22,7 @@ local function header(s, x, w, height)
 
   local editing = cache.mode == "search"
   local filtered = cache.query ~= ""
-  local add = w >= 66 and "＋ 新建任务  N" or "＋ 新建"
+  local add = w >= 66 and "＋ " .. s.t.newTask .. "  N" or "＋ " .. s.t.newShort
   local addW = width(add) + (w >= 66 and 4 or 2)
   local addX = x + w - addW
   s:button(addX, top, addW, h, add, c.onButton, c.button, "n")
@@ -46,7 +39,7 @@ local function header(s, x, w, height)
     s:write(searchX + 3, y, cache.query, c.ink, bg, false, searchW - 6)
     s:button(searchX + searchW - 3, y, 3, 1, "×", c.accent, bg, "esc")
   else
-    local label = searchW >= 14 and "搜索任务" or "搜索"
+    local label = searchW >= width(s.t.searchTasks) + 4 and s.t.searchTasks or s.t.search
     s:write(searchX + 3, y, label, c.muted, bg, false, searchW - 3)
   end
 
@@ -55,7 +48,7 @@ local function header(s, x, w, height)
     local bar = math.max(0, math.floor(12 * done / math.max(total, 1)))
     s:write(x + 21, y, string.rep("━", 12), c.line, c.paper)
     s:write(x + 21, y, string.rep("━", bar), c.success, c.paper)
-    local progress = string.format("%d / %d 完成", done, total)
+    local progress = string.format(s.t.progress, done, total)
     s:write(x + 35, y, progress, c.body, c.paper, false, searchX - x - 36)
   end
 end
@@ -64,9 +57,14 @@ local function footer(s, x, w, h)
   local cache, c = s.cache, s.colors
   local y = s.height - math.floor(h / 2)
   s:fill(1, s.height - h + 1, s.width, h, c.paper)
-  local status = cache.synced and ("已同步 " .. cache.synced) or "正在同步"
-  if cache.error then status = cache.error .. (cache.synced and " · 显示上次数据" or "") end
-  if cache.notice then status = cache.notice end
+  local t = s.t
+  local status = cache.synced and string.format(t.synced, cache.synced) or t.syncing
+  if cache.error then
+    status = i18n.error(t, cache.error)
+    if cache.synced then status = string.format(t.stale, status) end
+  elseif cache.notice then
+    status = t[cache.notice]
+  end
   local show = w >= 72 or cache.error or cache.notice
   local right = x + w
   if show then
@@ -79,16 +77,17 @@ local function footer(s, x, w, h)
   end
 
   local hints = {
-    { "← →", "切列" }, { "↑ ↓", "选任务" }, { "Enter", "详情", "enter" },
-    { "R", "刷新", "r" }, { "T", s.state.theme == "dark" and "浅色" or "深色", "t" },
+    { "L", t.switchLanguage, "l" },
+    { "← →", t.columns }, { "↑ ↓", t.selectTask }, { "Enter", t.details, "enter" },
+    { "R", t.refresh, "r" }, { "T", s.state.theme == "dark" and t.light or t.dark, "t" },
   }
   if #cache.drafts > 0 then
-    table.insert(hints, 1, { "D", "待确认 " .. #cache.drafts, "d" })
+    table.insert(hints, 1, { "D", string.format(t.draftCount, #cache.drafts), "d" })
   end
   if cache.mode == "search" then
-    hints = { { "Enter", "筛选", "enter" }, { "Esc", "取消", "esc" } }
+    hints = { { "Enter", t.apply, "enter" }, { "Esc", t.cancel, "esc" } }
   elseif cache.query ~= "" then
-    table.insert(hints, 1, { "Esc", "清除筛选", "esc" })
+    table.insert(hints, 1, { "Esc", t.clearFilter, "esc" })
   end
   for _, hint in ipairs(hints) do
     local key, label, action = unpack(hint)
@@ -102,187 +101,13 @@ local function footer(s, x, w, h)
   end
 end
 
-local function laneHeader(s, x, y, w, h, lane, compact)
-  local c, cache = s.colors, s.cache
-  local active = s.state.lane == lane
-  local count = #cache.lanes[lane]
-  local fg, tint = laneColors(c, lane)
-  local bg = active and tint or c.lane
-  local row = y + math.floor(h / 2)
-  s:fill(x, y, w, h, bg)
-  s:hit(x, y, w, h, "lane", lane)
-  if compact then
-    local title = names[lane] .. " " .. count
-    if width(title) > w then title = names[lane] end
-    s:center(x, row, w, title, active and fg or c.body, bg, true)
-    return
-  end
-
-  s:write(x + 2, row, icons[lane], fg, bg, true)
-  s:write(x + 5, row, names[lane], active and fg or c.ink, bg, true)
-  local countLabel = " " .. count .. " "
-  s:write(x + 7 + width(names[lane]), row, countLabel, fg, active and c.paper or tint, true)
-  if active and count > cache.pageSize then
-    local position = cache.row .. " / " .. count
-    s:write(x + w - 2 - width(position), row, position, c.muted, bg)
-  end
-end
-
-local function emptyLane(s, x, y, w, h, lane)
-  local c, cache = s.colors, s.cache
-  local fg, tint = laneColors(c, lane)
-  local label = ({ "暂无待办任务", "暂无执行中的任务", "暂无待验收任务", "还没有已完成的任务" })[lane]
-  if cache.query ~= "" then label = "没有匹配的任务" end
-  if not cache.synced then label = cache.error and "等待重新连接" or "正在读取任务" end
-  if h >= 7 then
-    local top = y + math.min(3, math.floor((h - 6) / 2))
-    local center = x + math.floor((w - 5) / 2)
-    s:fill(center, top, 5, 3, tint)
-    s:center(center, top + 1, 5, icons[lane], fg, tint, true)
-    y = top + 4
-  end
-  s:center(x, y, w, label, c.muted, c.lane)
-  if lane == 1 and cache.query == "" and cache.synced and h >= 10 then
-    s:button(x + math.floor((w - 14) / 2), y + 2, 14, 1, "＋ 新建任务", c.accent, c.lane, "n")
-  end
-end
-
-local function cardFooter(s, card, x, y, w)
-  local c, run = s.colors, card.runs[1]
-  if card.latestSession and (not run or (run.status ~= "running" and run.status ~= "queued")) then
-    local runtime = s.cache.runtimes[card.latestSession.runtime_id]
-    local label = runtime and runtime.provider or "Agent"
-    local color = laneColors(c, card.status.lane)
-    s:write(x, y, label .. " · " .. card.latestSession.provider_session_id, color, c.paper, false, w)
-    return
-  end
-  if not run then
-    s:write(x, y, "未分配 Agent", c.muted, c.paper)
-    return
-  end
-
-  local provider, runtime, session = model.source(s.cache, run)
-  local label = provider or runtime
-  local color, tint = laneColors(c, card.status.lane)
-  if run.status == "failed" then color, tint = c.danger, c.dangerTint end
-  if run.status == "canceled" then color, tint = c.body, c.input end
-  local badge = " " .. card.status.label .. " "
-  s:write(x, y, badge, color, tint, true)
-  local space = w - width(badge) - 2
-  if session ~= "" and space >= width(label) + 8 then
-    label = label .. " · " .. rex.text.truncate(session, 12, "…")
-  elseif runtime ~= "" and runtime ~= label and space >= width(label) + 6 then
-    label = label .. " · " .. runtime
-  end
-  s:write(x + width(badge) + 2, y, label, c.body, c.paper, false, space)
-end
-
-local function taskCard(s, x, y, w, h, lane, row)
-  local cache, c = s.cache, s.colors
-  local card = cache.lanes[lane][row]
-  local active = cache.selected == card
-  local color = laneColors(c, lane)
-  local pad = w >= 38 and 3 or 2
-  local left, inner = x + pad, w - pad * 2
-  s:hit(x, y, w, h, "card", { lane = lane, row = row, id = card.task.id })
-  s:fill(x, y, w, h, c.paper)
-  if active then s:fill(x, y, 1, h, color) end
-
-  local line = y + (h >= 6 and 1 or 0)
-  if h >= 6 then
-    s:write(left, line, card.ref, active and color or c.muted, c.paper, true)
-    local stamp = card.created
-    if inner < 22 then stamp = stamp:sub(1, 5) end
-    s:write(left + inner - width(stamp), line, stamp, c.muted, c.paper)
-    line = line + (h >= 9 and 2 or 1)
-  end
-
-  local last = y + h - (h >= 6 and 2 or 1)
-  local title = card.title
-  if h >= 8 and width(title) > inner then
-    local lines = rex.text.wrap(title, inner)
-    s:write(left, line, lines[1], c.ink, c.paper, true, inner)
-    title = table.concat(lines, " ", 2)
-    line = line + 1
-  end
-  s:write(left, line, title, c.ink, c.paper, true, inner)
-  if line + 1 < last and card.description ~= "" then
-    local body = card.description
-    if line + 2 < last and width(body) <= inner then line = line + 1 end
-    if h >= 9 and width(body) > inner and line + 2 < last then
-      local lines = rex.text.wrap(body, inner)
-      s:write(left, line + 1, lines[1], c.body, c.paper, false, inner)
-      body, line = table.concat(lines, " ", 2), line + 1
-    end
-    s:write(left, line + 1, body, c.body, c.paper, false, inner)
-  end
-  if h >= 2 then cardFooter(s, card, left, last, inner) end
-end
-
-local function laneBody(s, x, y, w, h, lane, cardHeight)
-  local cache, c = s.cache, s.colors
-  local count = #cache.lanes[lane]
-  s:fill(x, y, w, h, c.lane)
-  if count == 0 then
-    emptyLane(s, x, y, w, h, lane)
-    return
-  end
-
-  local first = cache.first[lane]
-  if lane == s.state.lane then
-    first = math.min(first, cache.row)
-    first = math.max(first, cache.row - cache.pageSize + 1)
-  end
-  first = math.max(1, math.min(first, count - cache.pageSize + 1))
-  cache.first[lane] = first
-  local last = math.min(count, first + cache.pageSize - 1)
-  local pad = w >= 34 and 2 or 1
-  for row = first, last do
-    taskCard(s, x + pad, y, w - 2 * pad, cardHeight, lane, row)
-    y = y + cardHeight + 1
-  end
-end
-
-local function lanes(s, x, y, w, h)
-  local compact = w < 112
-  local gap = w >= 126 and 3 or 1
-  local headerH = h >= 10 and 3 or 1
-  local padding = h >= 12 and 1 or 0
-  local available = h - headerH - padding
-  local list = s.cache.lanes
-  local maxCount = math.max(1, #list[1], #list[2], #list[3], #list[4])
-  local minHeight = available >= 17 and 8 or 6
-  local rows = math.max(1, math.floor((available + 1) / (minHeight + 1)))
-  s.cache.pageSize = math.min(rows, maxCount)
-  local cardH = math.min(9, math.floor((available + 1) / s.cache.pageSize) - 1)
-  local bodyH = math.min(available, maxCount * (cardH + 1))
-  local bodyY = y + headerH + padding
-  s.cache.regions = {}
-  if compact then gap = 0 end
-  for lane = 1, #list do
-    local start = math.floor((w + gap) * (lane - 1) / #list)
-    local finish = math.floor((w + gap) * lane / #list) - gap
-    local laneX, laneW = x + start, finish - start
-    laneHeader(s, laneX, y, laneW, headerH, lane, compact)
-    if not compact then
-      s:fill(laneX, y + headerH, laneW, padding, s.colors.lane)
-      laneBody(s, laneX, bodyY, laneW, bodyH, lane, cardH)
-      s.cache.regions[lane] = { x = laneX, width = laneW }
-    end
-  end
-  if compact then
-    s:fill(x, y + headerH, w, padding, s.colors.lane)
-    laneBody(s, x, bodyY, w, bodyH, s.state.lane, cardH)
-  end
-end
-
 return function(block, frame)
   local s = screen.new(frame, block)
   local c = s.colors
   if s.width < 34 or s.height < 10 then
     s:fill(1, 1, s.width, s.height, c.canvas)
     s:center(1, math.max(1, math.floor(s.height / 2)), s.width,
-      "请放大窗口至 34 × 10", c.body, c.canvas)
+      s.t.resize, c.body, c.canvas)
     return
   end
   if s.cache.mode ~= "board" and s.cache.mode ~= "search" then

@@ -1,0 +1,191 @@
+local model = require("rex-board.model")
+local width = rex.text.width
+local names = { "todo", "in_progress", "review", "done" }
+local shortNames = { "todo", "activeShort", "reviewShort", "done" }
+local emptyLabels = { "emptyTodo", "emptyActive", "emptyReview", "emptyDone" }
+local icons = { "○", "◐", "◇", "✓" }
+
+local function laneColors(c, lane)
+  if lane == 2 then return c.active, c.activeTint end
+  if lane == 4 then return c.success, c.successTint end
+  return c.accent, c.tint
+end
+
+local function laneHeader(s, x, y, w, h, lane, compact)
+  local c, cache = s.colors, s.cache
+  local active = s.state.lane == lane
+  local count = #cache.lanes[lane]
+  local fg, tint = laneColors(c, lane)
+  local bg = active and tint or c.lane
+  local row = y + math.floor(h / 2)
+  s:fill(x, y, w, h, bg)
+  s:hit(x, y, w, h, "lane", lane)
+  local name = s.t[names[lane]]
+  if compact then
+    if width(name) + 2 > w then name = s.t[shortNames[lane]] end
+    local title = name .. " " .. count
+    if width(title) > w then title = name end
+    s:center(x, row, w, title, active and fg or c.body, bg, true)
+    return
+  end
+
+  s:write(x + 2, row, icons[lane], fg, bg, true)
+  s:write(x + 5, row, name, active and fg or c.ink, bg, true)
+  local countLabel = " " .. count .. " "
+  s:write(x + 7 + width(name), row, countLabel, fg, active and c.paper or tint, true)
+  if active and count > cache.pageSize then
+    local position = cache.row .. " / " .. count
+    local offset = w - 2 - width(position)
+    if offset > 7 + width(name) + width(countLabel) then
+      s:write(x + offset, row, position, c.muted, bg)
+    end
+  end
+end
+
+local function emptyLane(s, x, y, w, h, lane)
+  local c, cache = s.colors, s.cache
+  local fg, tint = laneColors(c, lane)
+  local label = s.t[emptyLabels[lane]]
+  if cache.query ~= "" then label = s.t.noMatches end
+  if not cache.synced then label = cache.error and s.t.reconnecting or s.t.loading end
+  if h >= 7 then
+    local top = y + math.min(3, math.floor((h - 6) / 2))
+    local center = x + math.floor((w - 5) / 2)
+    s:fill(center, top, 5, 3, tint)
+    s:center(center, top + 1, 5, icons[lane], fg, tint, true)
+    y = top + 4
+  end
+  s:center(x, y, w, label, c.muted, c.lane)
+  if lane == 1 and cache.query == "" and cache.synced and h >= 10 then
+    s:button(x + math.floor((w - 14) / 2), y + 2, 14, 1, "＋ " .. s.t.newTask, c.accent, c.lane, "n")
+  end
+end
+
+local function cardFooter(s, card, x, y, w)
+  local c, run = s.colors, card.runs[1]
+  if card.latestSession and (not run or (run.status ~= "running" and run.status ~= "queued")) then
+    local runtime = s.cache.runtimes[card.latestSession.runtime_id]
+    local label = runtime and runtime.provider or "Agent"
+    local color = laneColors(c, card.status.lane)
+    s:write(x, y, label .. " · " .. card.latestSession.provider_session_id, color, c.paper, false, w)
+    return
+  end
+  if not run then
+    s:write(x, y, s.t.unassigned, c.muted, c.paper)
+    return
+  end
+
+  local provider, runtime, session = model.source(s.cache, run)
+  local label = provider or runtime
+  local color, tint = laneColors(c, card.status.lane)
+  if run.status == "failed" then color, tint = c.danger, c.dangerTint end
+  if run.status == "canceled" then color, tint = c.body, c.input end
+  local badge = " " .. s.t[card.status.key] .. " "
+  s:write(x, y, badge, color, tint, true)
+  local space = w - width(badge) - 2
+  if session ~= "" and space >= width(label) + 8 then
+    label = label .. " · " .. rex.text.truncate(session, 12, "…")
+  elseif runtime ~= "" and runtime ~= label and space >= width(label) + 6 then
+    label = label .. " · " .. runtime
+  end
+  s:write(x + width(badge) + 2, y, label, c.body, c.paper, false, space)
+end
+
+local function taskCard(s, x, y, w, h, lane, row)
+  local cache, c = s.cache, s.colors
+  local card = cache.lanes[lane][row]
+  local active = cache.selected == card
+  local color = laneColors(c, lane)
+  local pad = w >= 38 and 3 or 2
+  local left, inner = x + pad, w - pad * 2
+  s:hit(x, y, w, h, "card", { lane = lane, row = row, id = card.task.id })
+  s:fill(x, y, w, h, c.paper)
+  if active then s:fill(x, y, 1, h, color) end
+
+  local line = y + (h >= 6 and 1 or 0)
+  if h >= 6 then
+    s:write(left, line, card.ref, active and color or c.muted, c.paper, true)
+    local stamp = card.created
+    if inner < 22 then stamp = stamp:sub(1, 5) end
+    s:write(left + inner - width(stamp), line, stamp, c.muted, c.paper)
+    line = line + (h >= 9 and 2 or 1)
+  end
+
+  local last = y + h - (h >= 6 and 2 or 1)
+  local title = card.title
+  if h >= 8 and width(title) > inner then
+    local lines = rex.text.wrap(title, inner)
+    s:write(left, line, lines[1], c.ink, c.paper, true, inner)
+    title = table.concat(lines, " ", 2)
+    line = line + 1
+  end
+  s:write(left, line, title, c.ink, c.paper, true, inner)
+  if line + 1 < last and card.description ~= "" then
+    local body = card.description
+    if line + 2 < last and width(body) <= inner then line = line + 1 end
+    if h >= 9 and width(body) > inner and line + 2 < last then
+      local lines = rex.text.wrap(body, inner)
+      s:write(left, line + 1, lines[1], c.body, c.paper, false, inner)
+      body, line = table.concat(lines, " ", 2), line + 1
+    end
+    s:write(left, line + 1, body, c.body, c.paper, false, inner)
+  end
+  if h >= 2 then cardFooter(s, card, left, last, inner) end
+end
+
+local function laneBody(s, x, y, w, h, lane, cardHeight)
+  local cache, c = s.cache, s.colors
+  local count = #cache.lanes[lane]
+  s:fill(x, y, w, h, c.lane)
+  if count == 0 then
+    emptyLane(s, x, y, w, h, lane)
+    return
+  end
+
+  local first = cache.first[lane]
+  if lane == s.state.lane then
+    first = math.min(first, cache.row)
+    first = math.max(first, cache.row - cache.pageSize + 1)
+  end
+  first = math.max(1, math.min(first, count - cache.pageSize + 1))
+  cache.first[lane] = first
+  local last = math.min(count, first + cache.pageSize - 1)
+  local pad = w >= 34 and 2 or 1
+  for row = first, last do
+    taskCard(s, x + pad, y, w - 2 * pad, cardHeight, lane, row)
+    y = y + cardHeight + 1
+  end
+end
+
+return function(s, x, y, w, h)
+  local compact = w < 112
+  local gap = w >= 126 and 3 or 1
+  local headerH = h >= 10 and 3 or 1
+  local padding = h >= 12 and 1 or 0
+  local available = h - headerH - padding
+  local list = s.cache.lanes
+  local maxCount = math.max(1, #list[1], #list[2], #list[3], #list[4])
+  local minHeight = available >= 17 and 8 or 6
+  local rows = math.max(1, math.floor((available + 1) / (minHeight + 1)))
+  s.cache.pageSize = math.min(rows, maxCount)
+  local cardH = math.min(9, math.floor((available + 1) / s.cache.pageSize) - 1)
+  local bodyH = math.min(available, maxCount * (cardH + 1))
+  local bodyY = y + headerH + padding
+  s.cache.regions = {}
+  if compact then gap = 0 end
+  for lane = 1, #list do
+    local start = math.floor((w + gap) * (lane - 1) / #list)
+    local finish = math.floor((w + gap) * lane / #list) - gap
+    local laneX, laneW = x + start, finish - start
+    laneHeader(s, laneX, y, laneW, headerH, lane, compact)
+    if not compact then
+      s:fill(laneX, y + headerH, laneW, padding, s.colors.lane)
+      laneBody(s, laneX, bodyY, laneW, bodyH, lane, cardH)
+      s.cache.regions[lane] = { x = laneX, width = laneW }
+    end
+  end
+  if compact then
+    s:fill(x, y + headerH, w, padding, s.colors.lane)
+    laneBody(s, x, bodyY, w, bodyH, s.state.lane, cardH)
+  end
+end

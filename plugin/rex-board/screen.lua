@@ -1,3 +1,4 @@
+local i18n = require("rex-board.i18n")
 local screen = {}
 screen.__index = screen
 
@@ -35,6 +36,7 @@ function screen.new(frame, block)
   local hits = {}
   block.cache.hits = hits
   return setmetatable({
+    t = i18n.messages(block.state.locale),
     frame = frame, width = frame.width, height = frame.height, hits = hits,
     colors = palettes[block.state.theme], cache = block.cache, state = block.state,
   }, screen)

@@ -1,0 +1,105 @@
+# Rex Board HTTP API
+
+[README](../README.md) · [简体中文](api.zh-CN.md)
+
+Agents can send work directly to `rex-boardd`. The examples assume the default service address, `curl` and `jq`.
+
+## Report work from an existing agent session
+
+Send JSON with `Content-Type: application/json`. A session can submit multiple tasks, and different sessions can post updates to the same task.
+
+| POST endpoint | Request and result |
+| --- | --- |
+| `/api/tracking/context` | Send `provider` (`codex` or `agy`) and `provider_session_id`. Optionally specify `runtime_id`, `host` and `workspace`. Use the returned `session_id` in subsequent requests. |
+| `/api/tracking/intake` | Send `session_id`, `request_id`, `title` and an optional `description`. Add `"draft": true` to submit a draft. Retry with the same request key and content within the same session to retrieve the original record. |
+| `/api/tracking/drafts/{id}` | Set `state` to `created` to create the task or `discarded` to dismiss the draft. |
+| `/api/tasks/{taskID}/updates` | Send `session_id`, `state` (`in_progress` or `review`) and `message`. Include a result for review. The user can accept the task in Rex. |
+
+Fetch the full board, including tasks, drafts, runtimes and sessions.
+
+```bash
+curl http://127.0.0.1:4318/api/board
+```
+
+## Register a runtime
+
+Use a stable ID to update the same runtime across restarts. Set `workspace` to an existing directory on the service host. For Agy, change the ID, name, `provider` and `executable` to match that runtime.
+
+```bash
+curl -X POST http://127.0.0.1:4318/api/runtimes \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "id": "runtime:codex:mac-mini",
+    "provider": "codex",
+    "name": "Codex on Mac mini",
+    "executable": "codex",
+    "version": "1.0.0",
+    "workspace": "/Users/me/workspace",
+    "host": "mac-mini",
+    "capabilities": {
+      "resume": true,
+      "json_events": true
+    }
+  }'
+```
+
+## Start and inspect a run
+
+Create a task and use its ID to start a run on the registered runtime.
+
+```bash
+task_id=$(curl -s -X POST http://127.0.0.1:4318/api/tasks \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "title": "Implement sign-in",
+    "description": "Add the sign-in endpoint, persist sessions and write tests"
+  }' | jq -r .id)
+
+curl -X POST "http://127.0.0.1:4318/api/tasks/$task_id/runs" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "runtime_id": "runtime:codex:mac-mini",
+    "prompt": "Implement sign-in and run the tests"
+  }'
+```
+
+The service starts `codex exec --json` or `agy -p PROMPT --output-format json` and records output as run events. Replace `RUN_ID` with the returned run ID.
+
+```bash
+curl http://127.0.0.1:4318/api/runs/RUN_ID
+curl http://127.0.0.1:4318/api/runs/RUN_ID/events
+```
+
+## Resume a session
+
+When the CLI returns a provider session ID, the service creates or updates the corresponding runtime session. List sessions for the runtime.
+
+```bash
+curl 'http://127.0.0.1:4318/api/sessions?runtime_id=runtime:codex:mac-mini'
+```
+
+Use the session record’s internal `id` as `session_id` when starting another run. The `provider_session_id` holds the Codex thread ID or Agy conversation ID. The service passes it to `codex exec resume PROVIDER_SESSION_ID --json` or `agy --conversation PROVIDER_SESSION_ID -p PROMPT --output-format json`.
+
+```bash
+curl -X POST "http://127.0.0.1:4318/api/tasks/$task_id/runs" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "runtime_id": "runtime:codex:mac-mini",
+    "session_id": "SESSION_ID",
+    "prompt": "Continue debugging the sign-in test failure"
+  }'
+```
+
+## Cancel an active run
+
+Run states are `queued`, `running`, `success`, `failed` and `canceled`.
+
+```bash
+curl -X POST http://127.0.0.1:4318/api/runs/RUN_ID/cancel
+```
+
+## Hosts and network access
+
+The service executes the runtime CLI locally using its configured workspace. The `host` field identifies the machine. For remote execution, run `rex-boardd` on the target machine or have an existing agent report its results over HTTP.
+
+The default listener is loopback only. The API has no built-in authentication. When exposing it to another machine with a setting such as `-addr 0.0.0.0:4318`, restrict access at the network boundary.

@@ -49,6 +49,7 @@ func TestLuaBoard(t *testing.T) {
 		return string(output)
 	}
 
+	t.Setenv("REX_BOARD_LOCALE", "zh_CN.UTF-8")
 	rex("server", "start", "--state-dir", filepath.Join(dir, "state"), "--config", config, "--restore=false", "--json")
 	defer rex("server", "stop")
 	waitFor := func(needle string, args ...string) {
@@ -67,17 +68,22 @@ func TestLuaBoard(t *testing.T) {
 	}
 
 	waitFor(FlavorName, "block", "types", "--json")
-	layout := fmt.Sprintf(`{"initial_windows":[{"layout":{"block":{"flavor":%q,"options":{"api_url":%q}}}}]}`, FlavorName, api.URL)
-	var session struct {
-		ID      string `json:"session_id"`
-		Windows []struct {
-			Blocks []string `json:"block_ids"`
-		} `json:"initial_windows"`
+	newBoard := func(url, locale string) []string {
+		t.Helper()
+		layout := fmt.Sprintf(`{"initial_windows":[{"layout":{"block":{"flavor":%q,"options":{"api_url":%q,"locale":%q}}}}]}`, FlavorName, url, locale)
+		var session struct {
+			ID      string `json:"session_id"`
+			Windows []struct {
+				Blocks []string `json:"block_ids"`
+			} `json:"initial_windows"`
+		}
+		if err := json.Unmarshal([]byte(rex("api", "call", "session.create", layout)), &session); err != nil {
+			t.Fatal(err)
+		}
+		return []string{"-s", session.ID, "-b", session.Windows[0].Blocks[0]}
 	}
-	if err := json.Unmarshal([]byte(rex("api", "call", "session.create", layout)), &session); err != nil {
-		t.Fatal(err)
-	}
-	target := []string{"-s", session.ID, "-b", session.Windows[0].Blocks[0]}
+	chinese := newBoard(api.URL, "")
+	target := chinese
 	screen := func(text string) {
 		t.Helper()
 		waitFor(text, append([]string{"capture", "--trim"}, target...)...)
@@ -94,6 +100,19 @@ func TestLuaBoard(t *testing.T) {
 
 	resize(148, 45)
 	screen("暂无待办任务")
+	target = newBoard(api.URL, "en-US")
+	resize(148, 45)
+	screen("No tasks to do")
+	screen("In progress")
+	screen("In review")
+	resize(34, 10)
+	screen("Doing")
+	screen("Review")
+	keys("n", "enter")
+	screen("Enter a task title")
+	screen("Description (optional)")
+	keys("esc")
+	target = chinese
 	keys("m")
 	screen("暂无待办任务")
 	keys("n", "enter")
@@ -120,6 +139,17 @@ func TestLuaBoard(t *testing.T) {
 	keys("enter")
 	screen("任务详情 · 已完成")
 	screen("执行失败")
+	keys("esc", "l")
+	screen("1 / 1 done")
+	keys("enter")
+	screen("Details · Done")
+	screen("Failed")
+	screen("验证中文输入")
+	keys("esc", "/")
+	rex(append([]string{"send", "--submit", "已完成"}, target...)...)
+	screen("检查会话")
+	keys("l")
+	screen("1 / 1 完成")
 	keys("esc", "/")
 	rex(append([]string{"send", "--submit", "找不到"}, target...)...)
 	screen("没有匹配的任务")
@@ -141,6 +171,9 @@ func TestLuaBoard(t *testing.T) {
 	}
 	keys("r", "d")
 	screen("待确认草稿")
+	keys("esc", "l", "d")
+	screen("Pending drafts")
+	screen("Enter Confirm")
 	keys("enter")
 	screen("demo-thread")
 	tasks, err = store.ListTasks(t.Context())
@@ -152,9 +185,27 @@ func TestLuaBoard(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys("r", "enter")
+	resize(34, 10)
+	screen("Details · In review")
+	screen("Y Copy task ID")
+	screen("A Accept")
+	resize(50, 18)
+	keys("esc", "l", "enter")
 	screen("任务详情 · 待验收")
 	screen("A 验收通过")
 	keys("a")
 	resize(148, 45)
 	screen("2 / 2 完成")
+	keys("l")
+	screen("2 / 2 done")
+	rex("config", "reload")
+	waitFor(`"locale":"en"`, append(append([]string{"block", "call"}, target...), "status", "{}")...)
+	resize(148, 45)
+	screen("2 / 2 done")
+
+	target = newBoard("invalid", "zh-CN")
+	resize(100, 20)
+	screen("请检查 api_url 地址")
+	keys("l")
+	screen("Check api_url")
 }

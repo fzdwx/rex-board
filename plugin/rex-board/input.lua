@@ -1,0 +1,259 @@
+local api = require("rex-board.api")
+local i18n = require("rex-board.i18n")
+local model = require("rex-board.model")
+
+local function beginTask(cache)
+  cache.mode = "new"
+  cache.focus = "title"
+  cache.title = rex.tui.field {}
+  cache.description = rex.tui.field {}
+  cache.formError = nil
+end
+
+local function saveTask(block)
+  local cache = block.cache
+  if cache.saving then return end
+  if model.line(cache.title.text) == "" then
+    cache.formError = "titleRequired"
+    cache.focus = "title"
+    return
+  end
+
+  cache.saving = true
+  local task, err = api.create(block, cache.title.text, cache.description.text)
+  cache.saving = false
+  if err or not task.id then
+    cache.formError = err or "checkCreation"
+    return
+  end
+
+  cache.mode, cache.query = "board", ""
+  block.state.lane, block.state.selected = 1, task.id
+  cache.row = 1
+  model.refresh(block)
+  if not cache.error then
+    cache.notice = "created"
+    block:after(3, function(b) b.cache.notice = nil end)
+  end
+end
+
+local function edit(block, event, paste)
+  local cache = block.cache
+  local field = cache.mode == "search" and cache.input or cache[cache.focus]
+  if paste then
+    field:insert((paste:gsub("%c", " ")))
+  else
+    field:key(event)
+  end
+  if cache.mode == "search" then
+    cache.query = field.text
+    model.filter(block, true)
+  else
+    cache.formError = nil
+  end
+end
+
+local function search(block)
+  local cache = block.cache
+  cache.mode = "search"
+  cache.beforeSearch = {
+    query = cache.query, lane = block.state.lane, selected = block.state.selected,
+  }
+  cache.input = rex.tui.field { text = cache.query }
+end
+
+local function closeSearch(block, cancel)
+  local cache, state = block.cache, block.state
+  cache.mode = "board"
+  if cancel then
+    local before = cache.beforeSearch
+    cache.query, state.lane, state.selected = before.query, before.lane, before.selected
+    model.filter(block, false)
+  end
+  cache.input, cache.beforeSearch = nil, nil
+end
+
+local function scroll(cache, delta)
+  cache.scroll = math.max(0, math.min(cache.scroll + delta, cache.detailMax or 0))
+end
+
+local function draftKey(block, k)
+  local cache = block.cache
+  if k == "esc" then
+    cache.mode = "board"
+    return
+  end
+  local rows = cache.drafts
+  local index = 1
+  for i, row in ipairs(rows) do
+    if row.id == cache.draftID then index = i break end
+  end
+  local row = rows[index]
+  if not row then return end
+  if k == "up" or k == "down" then
+    local delta = k == "up" and -1 or 1
+    row = rows[(index - 1 + delta) % #rows + 1]
+    cache.draftID, cache.formError = row.id, nil
+    return
+  end
+  if row.id ~= cache.draftID then
+    cache.draftID = row.id
+    cache.formError = "draftChanged"
+    return
+  end
+  if k ~= "enter" and k ~= "x" then return end
+  local result, err = api.decide(block, row.id, k == "enter" and "created" or "discarded")
+  cache.formError = err
+  if result then
+    cache.mode = "board"
+    if result.task_id then
+      cache.query, block.state.selected = "", result.task_id
+    end
+    model.refresh(block)
+  end
+end
+
+local function newTaskKey(block, event)
+  local cache, k = block.cache, event.key
+  if cache.saving then return end
+  if k == "esc" then
+    cache.mode = "board"
+  elseif k == "enter" then
+    saveTask(block)
+  elseif k == "tab" or k == "shift+tab" then
+    cache.focus = cache.focus == "title" and "description" or "title"
+  else
+    edit(block, event)
+  end
+end
+
+local function searchKey(block, event)
+  local k = event.key
+  if k == "enter" or k == "esc" then
+    closeSearch(block, k == "esc")
+  else
+    edit(block, event)
+  end
+end
+
+local function detailKey(block, k)
+  local cache = block.cache
+  if k == "esc" or k == "enter" then
+    cache.mode = "board"
+  elseif k == "a" and cache.selected.status == model.workflow.review then
+    local result, err = api.accept(block, cache.selected.task.id)
+    cache.formError = err
+    if result then
+      cache.mode = "board"
+      model.refresh(block)
+    end
+  elseif k == "y" then
+    block:copy(cache.selected.task.id)
+    cache.copied = true
+  elseif k == "up" then scroll(cache, -1)
+  elseif k == "down" then scroll(cache, 1)
+  elseif k == "pageup" then scroll(cache, -cache.detailPage)
+  elseif k == "pagedown" then scroll(cache, cache.detailPage)
+  elseif k == "home" then cache.scroll = 0
+  elseif k == "end" then cache.scroll = cache.detailMax end
+end
+
+local function boardKey(block, k)
+  local cache, state = block.cache, block.state
+  if k == "d" then
+    model.refresh(block)
+    if cache.drafts[1] then
+      cache.mode, cache.draftID, cache.formError = "drafts", cache.drafts[1].id, nil
+    end
+  elseif k == "n" then
+    beginTask(cache)
+  elseif k == "/" or k == "ctrl+f" then
+    search(block)
+  elseif k == "esc" then
+    cache.query = ""
+    model.filter(block, false)
+  elseif k == "enter" and cache.selected then
+    cache.mode, cache.scroll, cache.copied, cache.formError = "detail", 0, false, nil
+    cache.detailPage, cache.detailMax = 1, 0
+  elseif k == "l" then
+    state.locale = i18n.toggle(state.locale)
+  elseif k == "t" then
+    state.theme = state.theme == "dark" and "light" or "dark"
+  elseif k == "r" then
+    model.refresh(block)
+  elseif k == "left" or k == "shift+tab" then
+    model.select(block, (state.lane + #cache.lanes - 2) % #cache.lanes + 1, cache.row)
+  elseif k == "right" or k == "tab" then
+    model.select(block, state.lane % #cache.lanes + 1, cache.row)
+  elseif k == "up" then model.select(block, state.lane, cache.row - 1)
+  elseif k == "down" then model.select(block, state.lane, cache.row + 1)
+  elseif k == "pageup" then model.select(block, state.lane, cache.row - cache.pageSize)
+  elseif k == "pagedown" then model.select(block, state.lane, cache.row + cache.pageSize)
+  elseif k == "home" then model.select(block, state.lane, 1)
+  elseif k == "end" then model.select(block, state.lane, #cache.lanes[state.lane]) end
+end
+
+local function key(block, event)
+  local mode = block.cache.mode
+  if mode == "new" then newTaskKey(block, event)
+  elseif mode == "search" then searchKey(block, event)
+  elseif mode == "drafts" then draftKey(block, event.key)
+  elseif mode == "detail" then detailKey(block, event.key)
+  else boardKey(block, event.key) end
+end
+
+local function paste(block, event)
+  local cache = block.cache
+  if cache.mode == "search" or (cache.mode == "new" and not cache.saving) then
+    edit(block, nil, event.text)
+  end
+end
+
+local function click(block, hit)
+  local cache = block.cache
+  local action, value = hit.action, hit.value
+  if cache.mode == "search" and action ~= "enter" and action ~= "esc" then
+    if action == "/" then return end
+    closeSearch(block, false)
+  end
+  if action == "lane" then
+    model.select(block, value, cache.row)
+  elseif action == "card" then
+    local card = cache.lanes[value.lane][value.row]
+    if card and card.task.id == value.id then
+      model.select(block, value.lane, value.row)
+      key(block, { key = "enter" })
+    end
+  elseif action == "field" then
+    cache.focus = value
+  else
+    key(block, { key = action })
+  end
+end
+
+local function mouse(block, event)
+  local cache = block.cache
+  if event.kind == "wheel" and event.dy and event.dy ~= 0 then
+    local delta = event.dy > 0 and -1 or 1
+    if cache.mode == "detail" then
+      scroll(cache, delta * 3)
+    elseif cache.mode == "board" then
+      local lane = block.state.lane
+      for i, region in ipairs(cache.regions or {}) do
+        if event.x >= region.x and event.x < region.x + region.width then lane = i end
+      end
+      model.select(block, lane, cache.row + delta)
+    end
+  elseif event.kind == "press" and event.button == "left" then
+    local hits = cache.hits or {}
+    for i = #hits, 1, -1 do
+      local hit = hits[i]
+      if event.x >= hit.x and event.x < hit.x + hit.width
+        and event.y >= hit.y and event.y < hit.y + hit.height then
+        return click(block, hit)
+      end
+    end
+  end
+end
+
+return { key = key, paste = paste, mouse = mouse }

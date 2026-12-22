@@ -14,7 +14,7 @@ end
 local function request(block, path, body)
   local base = api.url(block)
   if not base:match("^https?://[^/%s?#]+[^%s?#]*$") then
-    return nil, "请检查 api_url 地址"
+    return nil, "invalidURL"
   end
 
   local argv = {
@@ -31,15 +31,15 @@ local function request(block, path, body)
   end
 
   local response = rex.exec(argv, opts)
-  if not response then return nil, "无法启动 curl" end
-  if response.timed_out or response.code == 28 then return nil, "请求超时" end
-  if not response.ok then return nil, "无法连接 rex-boardd" end
+  if not response then return nil, "curlFailed" end
+  if response.timed_out or response.code == 28 then return nil, "timeout" end
+  if not response.ok then return nil, "offline" end
 
   local text, code = response.stdout:match("^(.*)\n(%d%d%d)$")
-  if not code then return nil, "响应不完整" end
-  if code:sub(1, 1) ~= "2" then return nil, "服务返回 HTTP " .. code end
+  if not code then return nil, "incomplete" end
+  if code:sub(1, 1) ~= "2" then return nil, tonumber(code) end
   local data = rex.json.decode(text, { mark_arrays = true })
-  if type(data) ~= "table" then return nil, "服务返回的数据格式异常" end
+  if type(data) ~= "table" then return nil, "invalidData" end
   return data
 end
 
@@ -48,7 +48,7 @@ function api.snapshot(block)
   if not board then return nil, err end
   if type(board.tasks) ~= "table" or type(board.runtimes) ~= "table"
     or type(board.sessions) ~= "table" then
-    return nil, "看板数据不完整"
+    return nil, "incompleteBoard"
   end
   return board
 end
