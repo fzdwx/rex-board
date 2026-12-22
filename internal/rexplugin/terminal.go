@@ -185,35 +185,139 @@ func renderBoard(snapshot any, snapshotErr error, columns, rows uint32) string {
 	if lineLimit < 1 {
 		lineLimit = 1
 	}
-	lines := []string{"\x1b[2J\x1b[H", "Rex Board", "=========", ""}
+	lines := []string{"\x1b[2J\x1b[H\x1b[?25l"}
 	if snapshotErr != nil {
-		lines = append(lines, "Board API error: "+snapshotErr.Error())
+		lines = append(lines, renderHeader(width), "")
+		lines = append(lines, renderPanel(width, []string{
+			colorRed("● Board API error"),
+			"  " + snapshotErr.Error(),
+		})...)
 		return fitTerminalLines(lines, width, lineLimit)
 	}
 	root, ok := snapshot.(map[string]any)
 	if !ok {
-		lines = append(lines, "Waiting for board data...")
+		lines = append(lines, renderHeader(width), "")
+		lines = append(lines, renderPanel(width, []string{
+			colorYellow("● Waiting for board data"),
+		})...)
 		return fitTerminalLines(lines, width, lineLimit)
 	}
 	runtimes := asSlice(root["runtimes"])
 	sessions := asSlice(root["sessions"])
 	tasks := asSlice(root["tasks"])
-	lines = append(lines, fmt.Sprintf("Runtimes: %d   Sessions: %d", len(runtimes), len(sessions)), "", "Tasks", "-----")
+	lines = append(lines,
+		renderHeader(width),
+		"",
+		renderStats(width, len(tasks), len(runtimes), len(sessions)),
+		"",
+		colorBold("TASKS"),
+		renderRule(width),
+	)
 	if len(tasks) == 0 {
-		lines = append(lines, "No tasks yet.")
+		lines = append(lines, renderPanel(width, []string{colorDim("No tasks yet.")})...)
 	} else {
 		for _, rawTask := range tasks {
 			task, _ := rawTask.(map[string]any)
 			status, runtimeName, sessionID := latestRunDetails(task, runtimes, sessions)
 			title := stringValue(task["title"], "Untitled task")
-			lines = append(lines, fmt.Sprintf("[%s] %s", status, title))
-			lines = append(lines, "  runtime: "+runtimeName)
-			if sessionID != "" {
-				lines = append(lines, "  session: "+sessionID)
-			}
+			lines = append(lines, renderTask(width, status, title, runtimeName, sessionID)...)
 		}
 	}
 	return fitTerminalLines(lines, width, lineLimit)
+}
+
+const (
+	ansiReset   = "\x1b[0m"
+	ansiBold    = "\x1b[1m"
+	ansiDim     = "\x1b[2m"
+	ansiCyan    = "\x1b[36m"
+	ansiGreen   = "\x1b[32m"
+	ansiYellow  = "\x1b[33m"
+	ansiRed     = "\x1b[31m"
+	ansiMagenta = "\x1b[35m"
+	ansiGray    = "\x1b[90m"
+)
+
+func renderHeader(width int) string {
+	brand := ansiBold + ansiCyan + "◆ REX BOARD" + ansiReset
+	live := ansiGreen + "● LIVE" + ansiReset
+	return padANSI("  "+brand+"  "+live, width)
+}
+
+func renderStats(width, tasks, runtimes, sessions int) string {
+	stats := []string{
+		ansiBold + fmt.Sprintf(" %d ", tasks) + ansiReset + ansiGray + " tasks " + ansiReset,
+		ansiBold + fmt.Sprintf(" %d ", runtimes) + ansiReset + ansiGray + " runtimes " + ansiReset,
+		ansiBold + fmt.Sprintf(" %d ", sessions) + ansiReset + ansiGray + " sessions " + ansiReset,
+	}
+	return padANSI("  "+strings.Join(stats, "  "), width)
+}
+
+func renderRule(width int) string {
+	return ansiGray + strings.Repeat("─", width) + ansiReset
+}
+
+func renderPanel(width int, content []string) []string {
+	innerWidth := maxInt(width-4, 1)
+	lines := []string{ansiGray + "╭" + strings.Repeat("─", maxInt(width-2, 1)) + "╮" + ansiReset}
+	for _, line := range content {
+		lines = append(lines, ansiGray+"│ "+ansiReset+padANSI(line, innerWidth)+ansiGray+" │"+ansiReset)
+	}
+	lines = append(lines, ansiGray+"╰"+strings.Repeat("─", maxInt(width-2, 1))+"╯"+ansiReset)
+	return lines
+}
+
+func renderTask(width int, status, title, runtimeName, sessionID string) []string {
+	innerWidth := maxInt(width-4, 1)
+	statusText := renderStatus(status)
+	content := []string{
+		statusText + "  " + title,
+		ansiDim + "runtime  " + ansiReset + runtimeName,
+	}
+	if sessionID != "" {
+		content = append(content, ansiDim+"session  "+ansiReset+sessionID)
+	}
+	lines := []string{ansiGray + "╭" + strings.Repeat("─", maxInt(width-2, 1)) + "╮" + ansiReset}
+	for _, line := range content {
+		lines = append(lines, ansiGray+"│ "+ansiReset+padANSI(line, innerWidth)+ansiGray+" │"+ansiReset)
+	}
+	lines = append(lines, ansiGray+"╰"+strings.Repeat("─", maxInt(width-2, 1))+"╯"+ansiReset, "")
+	return lines
+}
+
+func renderStatus(status string) string {
+	label := strings.ToUpper(firstValue(status, "queued"))
+	symbol := "●"
+	style := ansiYellow
+	switch strings.ToLower(status) {
+	case "running":
+		style = ansiCyan
+	case "success":
+		style = ansiGreen
+	case "failed":
+		style = ansiRed
+	case "canceled":
+		style = ansiMagenta
+	case "queued", "pending":
+		style = ansiYellow
+	}
+	return style + symbol + " " + label + ansiReset
+}
+
+func colorBold(value string) string {
+	return ansiBold + value + ansiReset
+}
+
+func colorDim(value string) string {
+	return ansiDim + value + ansiReset
+}
+
+func colorYellow(value string) string {
+	return ansiYellow + value + ansiReset
+}
+
+func colorRed(value string) string {
+	return ansiRed + value + ansiReset
 }
 
 func latestRunDetails(task map[string]any, runtimes, sessions []any) (string, string, string) {
@@ -258,10 +362,70 @@ func fitTerminalLines(lines []string, width, height int) string {
 }
 
 func truncateANSIText(value string, width int) string {
-	if len([]rune(value)) <= width {
+	if visibleANSIWidth(value) <= width {
 		return value
 	}
-	return string([]rune(value)[:maxInt(width-1, 1)]) + "…"
+	limit := maxInt(width-1, 1)
+	var output strings.Builder
+	visible := 0
+	for index := 0; index < len(value); {
+		if value[index] == '\x1b' {
+			end := ansiSequenceEnd(value, index)
+			output.WriteString(value[index:end])
+			index = end
+			continue
+		}
+		runeValue, size := utf8.DecodeRuneInString(value[index:])
+		if visible >= limit {
+			break
+		}
+		output.WriteRune(runeValue)
+		visible++
+		index += size
+	}
+	output.WriteRune('…')
+	output.WriteString(ansiReset)
+	return output.String()
+}
+
+func padANSI(value string, width int) string {
+	padding := width - visibleANSIWidth(value)
+	if padding <= 0 {
+		return truncateANSIText(value, width)
+	}
+	return value + strings.Repeat(" ", padding)
+}
+
+func visibleANSIWidth(value string) int {
+	width := 0
+	for index := 0; index < len(value); {
+		if value[index] == '\x1b' {
+			index = ansiSequenceEnd(value, index)
+			continue
+		}
+		_, size := utf8.DecodeRuneInString(value[index:])
+		width++
+		index += size
+	}
+	return width
+}
+
+func ansiSequenceEnd(value string, start int) int {
+	if start+1 >= len(value) {
+		return len(value)
+	}
+	index := start + 1
+	if value[index] == '[' {
+		index++
+		for index < len(value) {
+			current := value[index]
+			index++
+			if current >= 0x40 && current <= 0x7e {
+				return index
+			}
+		}
+	}
+	return index
 }
 
 func asSlice(value any) []any {

@@ -87,3 +87,14 @@ func TestWriteTerminalFrameRendersBoard(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestTruncateANSITextUsesVisibleWidth(t *testing.T) {
+	value := ansiCyan + "abcdef" + ansiReset
+	got := truncateANSIText(value, 4)
+	if visibleANSIWidth(got) != 4 {
+		t.Fatalf("unexpected visible width %d for %q", visibleANSIWidth(got), got)
+	}
+	if !strings.Contains(got, ansiReset) {
+		t.Fatalf("truncated ANSI text does not reset styling: %q", got)
+	}
+}
