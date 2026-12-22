@@ -335,27 +335,35 @@ function model.filter(block, searching)
     cache.lanes[lane] = {}
     cache.first[lane] = cache.first[lane] or 1
   end
-  cache.count, cache.done = 0, 0
+  cache.projectCounts, cache.draftCounts = {}, {}
   cache.drafts = {}
   for _, draft in ipairs(cache.allDrafts) do
+    local name = draft.project or ""
+    cache.draftCounts[name] = (cache.draftCounts[name] or 0) + 1
     if projects.matches(draft, state.project) then table.insert(cache.drafts, draft) end
   end
+  cache.totalTasks, cache.done = 0, 0
   local matchLane, matchRow
   for _, card in ipairs(cache.cards) do
-    local lane = cache.positions[card.column]
-    if (card.task.board_id or "default") == (state.board_id or "default")
-      and not card.task.archived and projects.matches(card.task, state.project)
-      and (query == "" or card.search:find(query, 1, true)) then
-      cache.count = cache.count + 1
-      if card.column == "done" then cache.done = cache.done + 1 end
-      if lane and (state.show_done or card.column ~= "cancelled") then
-        table.insert(cache.lanes[lane], card)
-        if card.task.id == state.selected then
-          matchLane, matchRow = lane, #cache.lanes[lane]
+    local task = card.task
+    if (task.board_id or "default") == (state.board_id or "default") and not task.archived then
+      local name = task.project or ""
+      local matches = query == "" or card.search:find(query, 1, true)
+      cache.projectCounts[name] = (cache.projectCounts[name] or 0) + (matches and 1 or 0)
+      if matches then cache.totalTasks = cache.totalTasks + 1 end
+      if matches and projects.matches(task, state.project) then
+        if card.column == "done" then cache.done = cache.done + 1 end
+        local lane = cache.positions[card.column]
+        if lane and (state.show_done or card.column ~= "cancelled") then
+          table.insert(cache.lanes[lane], card)
+          if task.id == state.selected then
+            matchLane, matchRow = lane, #cache.lanes[lane]
+          end
         end
       end
     end
   end
+  cache.count = projects.taskCount(cache, state.project)
 
   -- Keep the same task selected when a new run moves it to another lane.
   local lane = matchLane or math.min(state.lane, #cache.lanes)

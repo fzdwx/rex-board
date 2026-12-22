@@ -75,7 +75,7 @@ A task or draft can have one optional project name, independent of the workspace
 
 Press **P** or click the project name in the toolbar. Type or paste part of a name to narrow the menu, then click a result or press **Enter**. **Esc** or a click outside closes the menu. In **All projects**, click a project label on a card to filter in one step. Click **×** beside the selected project to show all projects again.
 
-Each block remembers its selection. Menu counts include tasks and pending drafts. The progress bar counts tasks matching both the project and the task search.
+Each block remembers its selection. The number on the right of each project matches the progress total for that project. Both count unarchived tasks on the current board that match the task search, including hidden finished tasks. Pending drafts appear separately and count as tasks once confirmed.
 
 New tasks start with the selected project. In task details, press **P** to edit the name or clear it to ungroup the task. When a filter is active, saving follows the task to its new project.
 

@@ -94,6 +94,21 @@ require("rex-board.shortcuts").register({api_url = %q, locale = "en"})`, api.URL
 		t.Helper()
 		waitFor(text, append([]string{"capture", "--trim"}, target...)...)
 	}
+	checkProjectCounts := func(rows ...string) {
+		t.Helper()
+		screen("Filter by project")
+		capture := rex(append([]string{"capture", "--trim"}, target...)...)
+		lines := strings.Split(capture, "\n")
+		for i, line := range lines {
+			lines[i] = " " + strings.Join(strings.Fields(line), " ") + " "
+		}
+		normalized := strings.Join(lines, "\n")
+		for _, row := range rows {
+			if !strings.Contains(normalized, " "+row+" ") {
+				t.Fatalf("expected project row %q in %s", row, capture)
+			}
+		}
+	}
 	keys := func(names ...string) {
 		t.Helper()
 		rex(append(append([]string{"send-key"}, target...), names...)...)
@@ -194,7 +209,9 @@ require("rex-board.shortcuts").register({api_url = %q, locale = "en"})`, api.URL
 	}
 	keys("r", "d")
 	screen("待确认草稿")
-	keys("esc", "l", "d")
+	keys("esc", "l", "p")
+	checkProjectCounts("All projects Drafts 1 1", "Ungrouped Drafts 1 1")
+	keys("esc", "d")
 	screen("Pending drafts")
 	screen("Enter Confirm")
 	keys("enter")
@@ -253,7 +270,9 @@ require("rex-board.shortcuts").register({api_url = %q, locale = "en"})`, api.URL
 	keys("/")
 	rex(append([]string{"send", "--submit", "搜索组"}, target...)...)
 	screen("1 / 1 done")
-	keys("esc", "n")
+	keys("p")
+	checkProjectCounts("All projects 1", "Ungrouped 0", "搜索组 1")
+	keys("esc", "esc", "n")
 	screen("Project (optional)")
 	screen("搜索组")
 	rex(append([]string{"send", "--submit", "跟进搜索"}, target...)...)
@@ -315,7 +334,9 @@ require("rex-board.shortcuts").register({api_url = %q, locale = "en"})`, api.URL
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys("r", "p", "down", "down", "down", "enter")
+	keys("r", "p")
+	checkProjectCounts("All projects Drafts 1 4", "Ungrouped 1", "Alpha 1", "Docs Drafts 1 0", "搜索组 2")
+	keys("down", "down", "down", "enter")
 	screen("Docs")
 	screen("0 / 0 done")
 	keys("d")
@@ -445,12 +466,16 @@ require("rex-board.shortcuts").register({api_url = %q, locale = "en"})`, api.URL
 	keys("esc")
 	keys("x", "enter")
 	screen("2 / 6 done")
-	keys("u", "enter")
+	keys("p")
+	checkProjectCounts("All projects 6")
+	keys("esc", "u", "enter")
 	screen("2 / 7 done")
 	keys("b", "down", "enter")
 	submit("Release")
 	screen("0 / 0 done")
-	keys("b", "enter")
+	keys("p")
+	checkProjectCounts("All projects 0", "Ungrouped 0")
+	keys("esc", "b", "enter")
 	screen("2 / 7 done")
 	var terminal struct {
 		Window string   `json:"window_id"`

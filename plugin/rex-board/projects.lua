@@ -41,31 +41,28 @@ function projects.matches(item, project)
   return project == nil or (item.project or "") == project
 end
 
--- Snapshot the options when the picker opens. A refresh must not change
--- which project Enter will select while the user is navigating the list.
+function projects.taskCount(cache, project)
+  if project == nil then return cache.totalTasks end
+  return cache.projectCounts[project] or 0
+end
+
+-- Keep the order stable while navigating, but read counts from the latest refresh.
 function projects.open(block)
   local cache, current = block.cache, block.state.project
-  local names, counts = {}, {}
+  local names, seen = {}, {}
   local function add(name)
-    name = name or ""
-    if counts[name] == nil then table.insert(names, name) end
-    counts[name] = (counts[name] or 0) + 1
-  end
-  local total = #cache.allDrafts
-  for _, card in ipairs(cache.cards) do
-    if not card.task.archived and (card.task.board_id or "default") == (block.state.board_id or "default") then
-      add(card.task.project)
-      total = total + 1
+    if name and name ~= "" and not seen[name] then
+      table.insert(names, name)
+      seen[name] = true
     end
   end
-  for _, draft in ipairs(cache.allDrafts) do add(draft.project) end
-  local choices = { { count = total }, { project = "", count = counts[""] or 0 } }
-  if current and current ~= "" and not counts[current] then table.insert(names, current) end
+  for name in pairs(cache.projectCounts) do add(name) end
+  for name in pairs(cache.draftCounts) do add(name) end
+  add(current)
   table.sort(names)
+  local choices = { {}, { project = "" } }
   for _, name in ipairs(names) do
-    if name ~= "" then
-      table.insert(choices, { project = name, count = counts[name] or 0 })
-    end
+    table.insert(choices, { project = name })
   end
   cache.picker = { items = choices }
   projects.resetSearch(cache)
@@ -128,13 +125,22 @@ function projects.draw(s, anchor, top)
     local y = top + 3 + i - first
     local active = picker.index == i
     local bg = active and c.tint or c.paper
-    local count = tostring(row.count)
+    local count = tostring(projects.taskCount(s.cache, row.project))
     local right = x + w - 3 - rex.text.width(count)
     s:fill(x + 1, y, w - 2, 1, bg)
     s:hit(x + 1, y, w - 2, 1, "chooseProject", i)
     if row.project == s.state.project then s:write(x + 2, y, "✓", c.accent, bg, true) end
+    s:write(right, y, count, c.body, bg)
+    local drafts = row.project == nil and #s.cache.allDrafts or s.cache.draftCounts[row.project]
+    if drafts and drafts > 0 then
+      local label = " " .. string.format(s.t.draftCount, drafts) .. " "
+      local left = right - 2 - rex.text.width(label)
+      if left >= x + 12 then
+        s:write(left, y, label, c.review, c.reviewTint)
+        right = left
+      end
+    end
     s:write(x + 5, y, projects.label(s.t, row.project), active and c.accent or c.ink, bg, active, right - x - 6)
-    s:write(right, y, count, c.muted, bg)
   end
   if #picker.visible > rows then
     local offset = math.floor((first - 1) * (rows - 1) / (#picker.visible - rows))
