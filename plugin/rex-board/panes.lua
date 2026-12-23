@@ -54,7 +54,7 @@ function panes.split(block, menu)
       anchor_id = block.id, direction = "horizontal", side = "after", ratio = 0.62,
       layout = { block = { flavor = "com.fzdwx.rex-board.detail", options = {
         source = block.id, api_url = state.options.api_url, locale = state.locale,
-        board_id = state.board_id, task_id = state.selected, theme = state.theme,
+        board_id = state.board_id, task_id = state.selected,
       } } },
     }
     if not result then return "rexError" end
@@ -177,7 +177,7 @@ function panes.openSessionTasks(block, session)
   local state = block.state
   local id = withSession(target.session_id, function(args)
     return shortcuts.open(args.session_id, target.block_id, {
-      api_url = state.options.api_url, locale = state.locale, theme = state.theme,
+      api_url = state.options.api_url, locale = state.locale,
     }, registered)
   end)
   if not id then return "rexError" end

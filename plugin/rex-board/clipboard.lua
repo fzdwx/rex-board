@@ -2,12 +2,14 @@ local api = require("rex-board.api")
 local model = require("rex-board.model")
 local panes = require("rex-board.panes")
 local menu = require("rex-board.menu")
+local creation = require("rex-board.creation")
 local clipboard = {}
 
 local maxSize = 32 * 1024 * 1024
 
 function clipboard.target(block)
   local cache = block.cache
+  if cache.mode == "new" then return cache.creation.id end
   if not cache.selected then return end
   local id = cache.selected.task.id
   if cache.mode == "detail" or (cache.mode == "menu" and cache.menu.uploadTarget == id) then return id end
@@ -19,24 +21,43 @@ local function draft(cache, id)
   return field.original or field
 end
 
-function clipboard.pick(block)
-  local cache = block.cache
+local function ownerID(block)
   local info = rex.session.describe_block {block_id = block.id}
   local owner = info and info.block and info.block.owner
   if not owner then
     local session = rex.session.view {}
     local result = session and rex.call("client.list", {session_id = session.session_id, kinds = {"app"}})
     local clients = result and result.clients or {}
-    if #clients ~= 1 then return "openFailed" end
+    if #clients ~= 1 then return end
     owner = clients[1].client_id
   end
+  return owner
+end
+
+local function openWindow(owner, window)
+  local opened = rex.exec({"rex", "--autostart=false", "-C", owner, "open", window.url}, {timeout = 12})
+  if not opened or not opened.ok then return "openFailed" end
+end
+
+function clipboard.preview(block, file)
+  local owner = ownerID(block)
+  if not owner then return "openFailed" end
+  local window, err = api.previewWindow(block, file)
+  if not window then return err end
+  return openWindow(owner, window)
+end
+
+function clipboard.pick(block)
+  local cache = block.cache
+  local owner = ownerID(block)
+  if not owner then return "openFailed" end
   if cache.menu and cache.menu.uploadTarget ~= cache.selected.task.id then return "conflict" end
   local task = cache.selected.task
   local window, err = api.uploadWindow(block, task)
   if not window then return err end
   if not window.url:match("^http://127%.0%.0%.1:%d+/%w+$") then return "invalidURL" end
-  local opened = rex.exec({"rex", "--autostart=false", "-C", owner, "open", window.url}, {timeout = 12})
-  if not opened or not opened.ok then return "openFailed" end
+  err = openWindow(owner, window)
+  if err then return err end
   local field = draft(cache, task.id)
   field.uploads = field.uploads or {}
   field.uploads[window.upload_id] = true
@@ -66,6 +87,11 @@ end
 
 local function upload(block, name, data)
   local cache = block.cache
+  if cache.mode == "new" then
+    if cache.focus == "path" and cache.path.text == "" then creation.path(block) end
+    creation.add(block, {name = name, image = data})
+    return {ok = true}
+  end
   local task = cache.selected.task
   local result, err = api.file(block, task, {name = name, image = data})
   cache.formError = err

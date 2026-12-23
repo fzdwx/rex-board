@@ -79,7 +79,14 @@ func cyclic(nodes map[string]*node) bool {
 			}
 		}
 		if len(n.children) == 0 {
+			// Map iteration can reach a leaf below a parent cycle before DFS
+			// visits the cycle itself. A valid chain visits at most len(nodes).
+			remaining := len(nodes)
 			for p := n; p != nil; p = p.parent {
+				if remaining == 0 {
+					return true
+				}
+				remaining--
 				for need := range p.needs {
 					if visit(need) {
 						return true

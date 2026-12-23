@@ -1,12 +1,13 @@
 package domain
 
 type Intake struct {
-	Project     string `json:"project,omitempty"`
-	SessionID   string `json:"session_id"`
-	RequestID   string `json:"request_id"`
-	Title       string `json:"title"`
-	Description string `json:"description,omitempty"`
-	Draft       bool   `json:"draft,omitempty"`
+	StagedFiles []string `json:"staged_files,omitempty"`
+	Project     string   `json:"project,omitempty"`
+	SessionID   string   `json:"session_id"`
+	RequestID   string   `json:"request_id"`
+	Title       string   `json:"title"`
+	Description string   `json:"description,omitempty"`
+	Draft       bool     `json:"draft,omitempty"`
 }
 
 type Proposal struct {

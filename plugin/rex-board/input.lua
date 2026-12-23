@@ -1,4 +1,6 @@
 local clipboard = require("rex-board.clipboard")
+local creation = require("rex-board.creation")
+local multiline = require("rex-board.multiline")
 local composer = require("rex-board.composer")
 local api = require("rex-board.api")
 local i18n = require("rex-board.i18n")
@@ -15,7 +17,8 @@ local function beginTask(block, lane)
   cache.initialStatus = cache.columns[lane or block.state.lane].id == "backlog" and "backlog" or "todo"
   cache.focus = "title"
   cache.title = rex.tui.field {}
-  cache.description = rex.tui.field {}
+  creation.begin(block)
+  cache.description = {left = "", right = ""}
   cache.project = rex.tui.field { text = block.state.project or "" }
   cache.formError = nil
 end
@@ -30,14 +33,14 @@ local function saveTask(block)
   end
 
   cache.saving = true
-  local task, err = api.create(block, cache.title.text, cache.description.text, cache.project.text)
+  local task, err = creation.submit(block)
   cache.saving = false
-  if err or not task.id then
+  if err or not task or not task.id then
     cache.formError = err or "checkCreation"
     return
   end
 
-  cache.mode, cache.query = "board", ""
+  cache.mode, cache.query, cache.creation = "board", "", nil
   if block.state.project ~= nil then block.state.project = task.project or "" end
   block.state.lane, block.state.selected = 1, task.id
   cache.row = 1
@@ -52,7 +55,9 @@ end
 local function edit(block, event, paste)
   local cache = block.cache
   local field = cache.mode == "search" and cache.input or cache[cache.focus]
-  if paste then
+  if cache.mode == "new" and cache.focus == "description" then
+    if paste then multiline.insert(field, paste) else multiline.key(block, field, event) end
+  elseif paste then
     field:insert((paste:gsub("%c", " ")))
   else
     field:key(event)
@@ -129,8 +134,18 @@ end
 local function newTaskKey(block, event)
   local cache, k = block.cache, event.key
   if cache.saving then return end
-  if k == "esc" then
-    cache.mode = "board"
+  if k == "ctrl+o" or (cache.focus == "path" and (k == "esc" or k == "tab" or k == "shift+tab")) then
+    creation.path(block)
+  elseif k == "esc" then
+    creation.cancel(block)
+  elseif k == "ctrl+d" then
+    creation.remove(block, cache.creation.index)
+  elseif k == "ctrl+r" then
+    creation.retry(block, cache.creation.index)
+  elseif k == "pageup" or k == "pagedown" then
+    creation.move(cache.creation, k == "pageup" and -1 or 1)
+  elseif k == "enter" and cache.focus == "path" then
+    creation.addPath(block)
   elseif k == "ctrl+t" then
     cache.initialStatus = cache.initialStatus == "todo" and "backlog" or "todo"
   elseif k == "enter" then
@@ -259,8 +274,6 @@ local function boardKey(block, k)
     cache.detailPage, cache.detailMax = 1, 0
   elseif k == "l" then
     state.locale = i18n.toggle(state.locale)
-  elseif k == "t" then
-    state.theme = state.theme == "dark" and "light" or "dark"
   elseif k == "r" then
     model.refresh(block)
   elseif k == "left" or k == "shift+tab" then
@@ -314,6 +327,7 @@ local function paste(block, event)
     if not clipboard.image(block, event.text) then composer.insert(block, event.text) end
     return
   end
+  if cache.mode == "new" and clipboard.image(block, event.text) then return end
   if cache.mode == "projects" then
     projects.search(cache, nil, event.text)
   elseif cache.mode == "search" or cache.mode == "editProject" or (cache.mode == "new" and not cache.saving) then
@@ -324,6 +338,11 @@ end
 local function click(block, hit)
   local cache = block.cache
   local action, value = hit.action, hit.value
+  if action == "preview" then
+    cache.formError = clipboard.preview(block, value)
+    return
+  end
+  if action == "fileActions" then return manage.open(block, "f", value) end
   if action == "pickFile" then
     cache.formError = clipboard.pick(block)
     return
@@ -374,7 +393,14 @@ local function click(block, hit)
     selectProject(block, nil)
   elseif action == "filterProject" then
     selectProject(block, value)
+  elseif action == "selectFile" then
+    cache.creation.index = value
+  elseif action == "retryFile" then
+    creation.retry(block, value)
+  elseif action == "removeFile" then
+    creation.remove(block, value)
   elseif action == "field" then
+    if cache.focus == "path" and cache.mode == "new" then creation.path(block) end
     cache.focus = value
   else
     if cache.mode == "detail" and hit.x < cache.drawerX then cache.mode = "board" end
@@ -390,6 +416,8 @@ local function mouse(block, event)
       menu.input(block, {key = delta > 0 and "down" or "up"})
     elseif cache.mode == "detail" then
       scroll(cache, delta * 3)
+    elseif cache.mode == "new" then
+      creation.move(cache.creation, delta)
     elseif cache.mode == "projects" then
       projects.move(cache, delta)
     elseif cache.mode == "board" then

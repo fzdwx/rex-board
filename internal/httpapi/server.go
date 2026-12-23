@@ -19,6 +19,8 @@ type Server struct {
 	Store      *storage.Store
 	Runner     agent.Runner
 	Host       string
+	PreviewURL string
+	previews   sync.Map
 	mu         sync.Mutex
 	activeRuns map[string]context.CancelFunc
 }
@@ -77,11 +79,13 @@ func (server *Server) createRuntime(response http.ResponseWriter, request *http.
 }
 
 type taskInput struct {
-	ColumnID    string `json:"column_id"`
-	BoardID     string `json:"board_id"`
-	Project     string `json:"project"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
+	StagedFiles []string `json:"staged_files"`
+	RequestID   string   `json:"request_id"`
+	ColumnID    string   `json:"column_id"`
+	BoardID     string   `json:"board_id"`
+	Project     string   `json:"project"`
+	Title       string   `json:"title"`
+	Description string   `json:"description"`
 }
 
 func (server *Server) createTask(response http.ResponseWriter, request *http.Request) {
@@ -93,7 +97,10 @@ func (server *Server) createTask(response http.ResponseWriter, request *http.Req
 		writeError(response, http.StatusBadRequest, "title is required")
 		return
 	}
-	task, err := server.Store.CreateTask(request.Context(), domain.Task{Fields: domain.Fields{BoardID: input.BoardID, ColumnID: input.ColumnID}, Title: input.Title, Description: input.Description, Project: input.Project})
+	task, err := server.Store.CreateWithFiles(request.Context(), domain.Task{
+		Fields: domain.Fields{BoardID: input.BoardID, ColumnID: input.ColumnID},
+		Title:  input.Title, Description: input.Description, Project: input.Project,
+	}, input.RequestID, input.StagedFiles)
 	if err != nil {
 		trackingResponse(response, nil, err)
 		return

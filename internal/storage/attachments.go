@@ -38,6 +38,27 @@ func (s *Store) UploadTarget(ctx context.Context, id string) (domain.Task, error
 }
 
 func (s *Store) upload(ctx context.Context, id string, revision int64, name string, body io.Reader, uploadID, actor string) (domain.Attachment, error) {
+	file, err := s.saveFile(name, body)
+	if err != nil {
+		return file, err
+	}
+	file.TaskID, file.UploadID = id, uploadID
+	action := domain.Action{Action: "upload", Value: file.Name, Revision: revision, Actor: actor}
+	_, err = s.mutate(ctx, id, action, func(tx *sql.Tx, t domain.Task) error {
+		return insertAttachment(ctx, tx, file)
+	})
+	if err != nil {
+		os.Remove(filepath.Join(s.attachmentDir, file.ID))
+	}
+	return file, err
+}
+
+func insertAttachment(ctx context.Context, tx *sql.Tx, file domain.Attachment) error {
+	_, err := tx.ExecContext(ctx, "INSERT INTO attachments(id,task_id,name,size,sha256,created_at,upload_id) VALUES(?,?,?,?,?,?,?)", file.ID, file.TaskID, file.Name, file.Size, file.SHA256, file.CreatedAt, file.UploadID)
+	return err
+}
+
+func (s *Store) saveFile(name string, body io.Reader) (domain.Attachment, error) {
 	var file domain.Attachment
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 255 || strings.ContainsAny(name, "/\\\r\n\x00") || name == "." || name == ".." {
@@ -66,20 +87,12 @@ func (s *Store) upload(ctx context.Context, id string, revision int64, name stri
 	if size > MaxUpload {
 		return file, ErrInput
 	}
-	file = domain.Attachment{UploadID: uploadID, ID: newID("attachment"), TaskID: id, Name: name, Size: size, SHA256: hex.EncodeToString(hash.Sum(nil)), CreatedAt: nowStamp()}
+	file = domain.Attachment{ID: newID("attachment"), Name: name, Size: size, SHA256: hex.EncodeToString(hash.Sum(nil)), CreatedAt: nowStamp()}
 	path := filepath.Join(s.attachmentDir, file.ID)
 	if err = os.Rename(tmp.Name(), path); err != nil {
 		return file, err
 	}
-	action := domain.Action{Action: "upload", Value: name, Revision: revision, Actor: actor}
-	_, err = s.mutate(ctx, id, action, func(tx *sql.Tx, t domain.Task) error {
-		_, err := tx.ExecContext(ctx, "INSERT INTO attachments(id,task_id,name,size,sha256,created_at,upload_id) VALUES(?,?,?,?,?,?,?)", file.ID, id, name, size, file.SHA256, file.CreatedAt, uploadID)
-		return err
-	})
-	if err != nil {
-		os.Remove(path)
-	}
-	return file, err
+	return file, nil
 }
 
 func (s *Store) Attachment(ctx context.Context, id, key string) (domain.Attachment, string, error) {

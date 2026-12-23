@@ -64,6 +64,18 @@ CREATE TABLE IF NOT EXISTS attachments (
  upload_id TEXT NOT NULL DEFAULT '',
  created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS staged_attachments (
+ id TEXT PRIMARY KEY,
+ name TEXT NOT NULL,
+ size INTEGER NOT NULL,
+ sha256 TEXT NOT NULL,
+ expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS creation_receipts (
+ request_id TEXT PRIMARY KEY,
+ task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+ fingerprint TEXT NOT NULL
+);
 CREATE TRIGGER IF NOT EXISTS fields_for_new_task AFTER INSERT ON tasks BEGIN
  INSERT INTO task_fields(task_id,column_id) VALUES(new.id,'todo');
 END;

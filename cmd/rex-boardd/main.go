@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/fzdwx/rex-board/internal/httpapi"
 	"github.com/fzdwx/rex-board/internal/storage"
@@ -27,6 +28,20 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	go func() {
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			if err := store.ExpireStaged(ctx); err != nil && ctx.Err() == nil {
+				log.Printf("expire staged attachments: %v", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
 
 	host, _ := os.Hostname()
 	mux := http.NewServeMux()
@@ -46,7 +61,7 @@ func main() {
 			"status":  "ready",
 		})
 	})
-	mux.Handle("/", (&httpapi.Server{Store: store, Host: host}).Handler())
+	mux.Handle("/", (&httpapi.Server{Store: store, Host: host, PreviewURL: os.Getenv("REX_BOARD_PREVIEW_URL")}).Handler())
 
 	log.Printf("rex-boardd listening on %s", *address)
 	server := &http.Server{Addr: *address, Handler: mux}

@@ -3,6 +3,7 @@ local i18n = require("rex-board.i18n")
 local model = require("rex-board.model")
 local projects = require("rex-board.projects")
 local activity = require("rex-board.activity")
+local attachments = require("rex-board.attachments")
 local width = rex.text.width
 
 -- Keep the action bar fixed and register click targets only for visible rows.
@@ -14,10 +15,10 @@ local function content(s, card, w)
     table.insert(rows, parts)
     return parts
   end
-  local function part(parts, offset, size, label, fg, bg, action, value, bold)
+  local function part(parts, offset, size, label, fg, bg, action, value, bold, thumbnail)
     table.insert(parts, {
       offset = offset, size = size, label = label, fg = fg, bg = bg or c.paper,
-      action = action, value = value, bold = bold,
+      action = action, value = value, bold = bold, thumbnail = thumbnail,
     })
   end
   local function text(label, fg, bold, indent)
@@ -80,6 +81,13 @@ local function content(s, card, w)
     paragraph(task.description, 0)
   end
 
+  local files = task.attachments or {}
+  section(t.files .. "  " .. #files, "F  " .. t.addAttachment, "f")
+  for i, file in ipairs(files) do
+    if i > 1 and s.height >= 32 then row() end
+    attachments.rows(s, row, part, w, file)
+  end
+
   local links = task.links or {}
   section(t.sessions .. "  " .. #links, "S " .. t.link, "s")
   for index, entry in ipairs(links) do
@@ -131,9 +139,6 @@ local function content(s, card, w)
       end
     end
   end
-  for _, file in ipairs(task.attachments or {}) do
-    if not file.comment_id then link(file.name, file.size .. " B", "f") end
-  end
 
   local hasComments = false
   for _, item in ipairs(task.activity or {}) do
@@ -148,7 +153,9 @@ local function content(s, card, w)
     part(entry, 16, w - 16, event.label, c.ink, nil, nil, nil, true)
     paragraph(event.body, 3)
     for _, file in ipairs(task.attachments or {}) do
-      if file.comment_id == event.id and event.id then link(file.name, file.size .. " B", "f") end
+      if event.id and file.comment_id == event.id then
+        link("📎 " .. file.name, t.preview, "preview", file)
+      end
     end
   end
   text("○  " .. model.date(task.created_at, "%m/%d %H:%M") .. "   " .. t.createdShort, c.muted)
@@ -253,6 +260,7 @@ return function(s, start, size)
       local left = x + p.offset
       if p.bg ~= c.paper then s:fill(left, at, p.size, 1, p.bg) end
       s:write(left, at, p.label, p.fg, p.bg, p.bold, p.size)
+      if p.thumbnail then attachments.thumbnail(s, p.value, left, at, p.thumbnail) end
       if p.action then s:hit(left, at, p.size, 1, p.action, p.value) end
     end
   end

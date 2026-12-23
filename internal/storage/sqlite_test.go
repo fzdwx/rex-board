@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/fzdwx/rex-board/internal/domain"
@@ -296,5 +298,65 @@ func TestSubtaskWithPrerequisite(t *testing.T) {
 			t.Fatalf("unexpected edge: %+v", edge)
 		}
 		delete(sources, edge.Kind)
+	}
+}
+
+func TestCreateWithStagedFiles(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "board.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := t.Context()
+	stage := func() string {
+		t.Helper()
+		file, err := store.StageAttachment(ctx, "测试.txt", strings.NewReader("payload"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return file.ID
+	}
+	id := stage()
+	input := domain.Task{Title: "Files"}
+	if _, err = store.CreateWithFiles(ctx, input, "create", []string{id, id}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("duplicate attachment: %v", err)
+	}
+	if tasks, err := store.ListTasks(ctx); err != nil || len(tasks) > 0 {
+		t.Fatal(tasks, err)
+	}
+	task, err := store.CreateWithFiles(ctx, input, "create", []string{id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := store.CreateWithFiles(ctx, input, "create", []string{id})
+	if err != nil || again.ID != task.ID {
+		t.Fatal(again, err)
+	}
+	if _, err = store.CreateWithFiles(ctx, input, "another", []string{id}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("reused attachment: %v", err)
+	}
+	if _, err = store.CreateWithFiles(ctx, input, "create", nil); !errors.Is(err, ErrConflict) {
+		t.Fatalf("different creation payload: %v", err)
+	}
+	expired := stage()
+	if _, err = store.database.Exec("UPDATE staged_attachments SET expires=1 WHERE id=?", expired); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.ExpireStaged(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.DiscardStaged(ctx, []string{expired, id}); err != nil {
+		t.Fatal(err)
+	}
+	_, path, err := store.Attachment(ctx, task.ID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "payload" {
+		t.Fatal(string(data), err)
+	}
+	if _, err = os.Stat(filepath.Join(store.attachmentDir, expired)); !os.IsNotExist(err) {
+		t.Fatalf("expired upload: %v", err)
 	}
 }

@@ -267,7 +267,7 @@ function model.select(block, lane, row)
     for i, column in ipairs(cache.columns) do cache.positions[column.id] = i end
   end
   if cache.composing ~= state.selected then cache.composing = nil end
-  if cache.transfer and cache.transfer.task ~= state.selected then cache.transfer = nil end
+  if cache.mode ~= "new" and cache.transfer and cache.transfer.task ~= state.selected then cache.transfer = nil end
   panes.publish(block)
 end
 

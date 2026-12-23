@@ -102,7 +102,7 @@ local function footer(s, x, w, h)
 
   local hints = {
     { "H", t.actions, "h" }, { "B", t.boards, "b" }, { "L", t.switchLanguage, "l" },
-    { "R", t.refresh, "r" }, { "T", s.state.theme == "dark" and t.light or t.dark, "t" },
+    { "R", t.refresh, "r" },
   }
   if cache.selected then
     local quick = {
@@ -180,11 +180,9 @@ return function(block, frame)
   end
   local mode = cache.mode
   local drawer = mode == "detail" or mode == "editProject" or (mode == "menu" and cache.previousMode == "detail")
-  if mode == "menu" or mode == "new" or mode == "editProject" or mode == "drafts" then
-    s:backdrop()
-  end
+  s.dimmed = mode == "menu" or mode == "new" or mode == "editProject" or mode == "drafts"
   scene(s, drawer and cache.selected ~= nil)
-  s.colors = c
+  s.dimmed = false
   if mode == "menu" then
     menu.draw(s)
   elseif mode == "new" or mode == "editProject" or mode == "drafts" then

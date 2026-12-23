@@ -9,7 +9,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/fzdwx/rex-board/internal/domain"
 	"github.com/fzdwx/rex-board/internal/storage"
@@ -221,4 +223,48 @@ func TestScopedUploadAndComment(t *testing.T) {
 			t.Fatal(f)
 		}
 	}
+}
+
+func TestBoardPreviewLink(t *testing.T) {
+	store := openTestStore(t)
+	defer store.Close()
+	server := &Server{Store: store, PreviewURL: "https://board.example/"}
+	api := httptest.NewServer(server.Handler())
+	defer api.Close()
+	task := postJSON[domain.Task](t, api.URL+"/api/tasks", taskInput{Title: "Test"})
+	file, err := store.Upload(t.Context(), task.ID, task.Revision, "readme.md", strings.NewReader("# Example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := api.URL + "/api/tasks/" + task.ID + "/attachments/" + file.ID
+	link := postJSON[map[string]string](t, base+"/preview-link", map[string]string{"locale": "zh-CN"})["url"]
+	if !strings.HasPrefix(link, "https://board.example/preview/") {
+		t.Fatal(link)
+	}
+	path := strings.TrimPrefix(link, "https://board.example")
+	get := func(path string, status int) string {
+		t.Helper()
+		resp, err := http.Get(api.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, err := io.ReadAll(resp.Body)
+		if err != nil || resp.StatusCode != status {
+			t.Fatal(path, resp.StatusCode, err)
+		}
+		return string(data)
+	}
+	if !strings.Contains(get(path, 200), "下载原文件") || get(path+"/download", 200) != "# Example" {
+		t.Fatal("unexpected response")
+	}
+	get(path+"/file", 404)
+	get(path+"other", 404)
+	server.previews.Store("expired", previewLink{task.ID, file.ID, "en", time.Now().Add(-time.Minute)})
+	get("/preview/expired/download", 404)
+	if _, err := store.DeleteAttachment(t.Context(), task.ID, file.ID, task.Revision+1); err != nil {
+		t.Fatal(err)
+	}
+	get(path, 404)
+	get(path+"/download", 404)
 }

@@ -2,51 +2,41 @@ local i18n = require("rex-board.i18n")
 local screen = {}
 screen.__index = screen
 
-local palettes = {
-  light = {
-    canvas = "#f9fafc", paper = "#ffffff", lane = "#eef1f5", input = "#eff2f7",
-    ink = "#192235", body = "#495569", muted = "#58667d", line = "#c5ccda",
-    accent = "#5347ca", button = "#5145ce", onButton = "#ffffff", tint = "#e8e6fc",
-    danger = "#b33247", dangerTint = "#ffe5ea",
-    active = "#155ab0", activeTint = "#d9e9ff",
-    review = "#915207", reviewTint = "#ffebcb",
-    success = "#067659", successTint = "#d6f3e8",
-    shadow = "#e1e5ef", overlay = "#9aa5ba",
-  },
-  dark = {
-    canvas = "#101219", paper = "#222631", lane = "#181c25", input = "#161922",
-    ink = "#f2f3fb", body = "#c7cde0", muted = "#aeb7cd", line = "#41485d",
-    accent = "#b0a7ff", button = "#594bd3", onButton = "#ffffff", tint = "#38335f",
-    danger = "#ffa0ac", dangerTint = "#532936",
-    active = "#92beff", activeTint = "#223959",
-    review = "#ffca80", reviewTint = "#493623",
-    success = "#75e2bc", successTint = "#153f36",
-    shadow = "#10121a", overlay = "#080a10",
-  },
+-- Rex resolves these palette entries on each draw, including cached styles.
+local surfaces = {
+  lane = { light = 254, dark = 234 },
+  input = { light = 253, dark = 235 },
+  tint = { light = 252, dark = 237 },
+  selection = { light = 250, dark = 239 },
+  shadow = { light = 249, dark = 240 },
 }
 
--- Bake the translucent backdrop into both palettes once. Rex cells have
--- opaque colors, so applying a single background would erase the card edges.
-local dimmed = {}
-for name, palette in pairs(palettes) do
-  dimmed[name] = {}
-  for key, color in pairs(palette) do
-    local mixed = "#"
-    for i = 2, 6, 2 do
-      local channel = tonumber(color:sub(i, i + 1), 16)
-      local overlay = tonumber(palette.overlay:sub(i, i + 1), 16)
-      mixed = mixed .. string.format("%02x", math.floor(channel * 0.44 + overlay * 0.56))
-    end
-    dimmed[name][key] = mixed
-  end
-end
+local colors = {
+  canvas = "default", paper = "default", lane = "lane", input = "input",
+  ink = "default", body = "default", muted = "muted", line = "bright_black",
+  accent = "blue", button = "button", onButton = "default", tint = "tint",
+  danger = "red", dangerTint = "tint",
+  active = "cyan", activeTint = "selection",
+  review = "yellow", reviewTint = "tint",
+  success = "green", successTint = "tint",
+  shadow = "shadow", overlay = "shadow",
+}
 
 local styles = {}
-local function style(fg, bg, bold)
-  local key = fg .. bg .. tostring(bold)
-  if not styles[key] then
-    styles[key] = rex.tui.style { fg = fg, bg = bg, bold = bold or false }
-  end
+local function style(fg, bg, bold, backdrop)
+  local key = fg .. ":" .. bg .. (bold and ":bold" or "") .. (backdrop and ":dim" or "")
+  if styles[key] then return styles[key] end
+
+  local dim = backdrop or fg == colors.muted
+  local reverse = bg == colors.button
+  if fg == colors.muted then fg = "default" end
+  if bg == colors.muted then bg = colors.line end
+  if backdrop and bg == "default" then bg = colors.input end
+  -- Reverse the accent against the terminal background for both label and padding.
+  if reverse then fg, bg = colors.accent, "default" end
+  styles[key] = rex.tui.style {
+    fg = fg, bg = surfaces[bg] or bg, bold = bold or false, dim = dim, reverse = reverse,
+  }
   return styles[key]
 end
 
@@ -55,8 +45,8 @@ function screen.new(frame, block)
   block.cache.hits = hits
   return setmetatable({
     t = i18n.messages(block.state.locale),
-    frame = frame, width = frame.width, height = frame.height, hits = hits,
-    colors = palettes[block.state.theme], cache = block.cache, state = block.state,
+    block = block, frame = frame, width = frame.width, height = frame.height, hits = hits,
+    colors = colors, cache = block.cache, state = block.state,
   }, screen)
 end
 
@@ -72,13 +62,13 @@ end
 function screen:fill(x, y, w, h, bg)
   w, h = math.min(w, self.width - x + 1), math.min(h, self.height - y + 1)
   if x < 1 or y < 1 or w < 1 or h < 1 then return end
-  self:region(x, y, w, h):fill(style(self.colors.ink, bg))
+  self:region(x, y, w, h):fill(style(self.colors.ink, bg, false, self.dimmed))
 end
 
 function screen:write(x, y, text, fg, bg, bold, limit)
   if x < 1 or y < 1 or x > self.width or y > self.height then return end
   if limit then text = rex.text.truncate(text, math.max(0, limit), "…") end
-  self.frame:print(x, y, style(fg, bg, bold)(text))
+  self.frame:print(x, y, style(fg, bg, bold, self.dimmed)(text))
 end
 
 function screen:center(x, y, width, text, fg, bg, bold)
@@ -89,7 +79,7 @@ end
 function screen:field(x, y, width, input, bg)
   local row = self:region(x, y, width, 1)
   row:field(input)
-  row:apply(style(self.colors.ink, bg))
+  row:apply(style(self.colors.ink, bg, false, self.dimmed))
 end
 
 function screen:hit(x, y, width, height, action, value)
@@ -102,11 +92,6 @@ function screen:button(x, y, w, h, text, fg, bg, action, value)
   self:fill(x, y, w, h, bg)
   self:center(x, y + math.floor(h / 2), w, text, fg, bg, true)
   self:hit(x, y, w, h, action, value)
-end
-
--- Keep the original scene visible, but route all pointer events to the dialog.
-function screen:backdrop()
-  self.colors = dimmed[self.state.theme]
 end
 
 function screen:modal(x, y, w, h)

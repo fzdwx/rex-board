@@ -87,7 +87,7 @@ func checkSession(ctx context.Context, tx *sql.Tx, id string) error {
 func (store *Store) Intake(ctx context.Context, input domain.Intake) (domain.Proposal, error) {
 	input.Title = strings.TrimSpace(input.Title)
 	input.Project = domain.ProjectName(input.Project)
-	if input.Title == "" || strings.TrimSpace(input.RequestID) == "" || input.SessionID == "" {
+	if (input.Draft && len(input.StagedFiles) > 0) || input.Title == "" || strings.TrimSpace(input.RequestID) == "" || input.SessionID == "" {
 		return domain.Proposal{}, ErrInput
 	}
 	tx, err := store.database.BeginTx(ctx, nil)
@@ -95,12 +95,21 @@ func (store *Store) Intake(ctx context.Context, input domain.Intake) (domain.Pro
 		return domain.Proposal{}, err
 	}
 	defer tx.Rollback()
+	files, err := stagedFiles(ctx, tx, input.StagedFiles)
+	if err != nil {
+		return domain.Proposal{}, err
+	}
+	input.StagedFiles = nil
 	p, err := scanProposal(tx.QueryRowContext(ctx, "SELECT "+proposalFields+" FROM proposals WHERE session_id=? AND request_id=?", input.SessionID, input.RequestID))
 	if err == nil {
 		if p.Title != input.Title || p.Description != input.Description || p.Project != input.Project {
 			return p, ErrConflict
 		}
-		return p, nil
+		existing, err := receipt(ctx, tx, p.ID, fileFingerprint(files))
+		if err == nil && existing == "" && len(files) > 0 {
+			return p, ErrConflict
+		}
+		return p, err
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return p, err
@@ -115,7 +124,7 @@ func (store *Store) Intake(ctx context.Context, input domain.Intake) (domain.Pro
 		return p, err
 	}
 	if !input.Draft {
-		return resolveDraft(ctx, tx, p, "created")
+		return resolveDraft(ctx, tx, p, "created", files)
 	}
 	return p, tx.Commit()
 }
@@ -139,16 +148,24 @@ func (store *Store) Decide(ctx context.Context, id, decision string) (domain.Pro
 	if p.State != "draft" {
 		return p, ErrConflict
 	}
-	return resolveDraft(ctx, tx, p, decision)
+	return resolveDraft(ctx, tx, p, decision, nil)
 }
 
-func resolveDraft(ctx context.Context, tx *sql.Tx, p domain.Proposal, decision string) (domain.Proposal, error) {
+func resolveDraft(ctx context.Context, tx *sql.Tx, p domain.Proposal, decision string, files []domain.Attachment) (domain.Proposal, error) {
 	if decision == "created" {
 		task, err := insertTask(ctx, tx, domain.Task{Title: p.Title, Description: p.Description, Project: p.Project})
 		if err != nil {
 			return p, err
 		}
 		p.TaskID = task.ID
+		if len(files) > 0 {
+			if err = publishFiles(ctx, tx, task.ID, p.SessionID, files); err != nil {
+				return p, err
+			}
+			if err = saveReceipt(ctx, tx, p.ID, task.ID, fileFingerprint(files)); err != nil {
+				return p, err
+			}
+		}
 		if err = addUpdate(ctx, tx, task.ID, domain.Update{SessionID: p.SessionID, State: "todo"}); err != nil {
 			return p, err
 		}

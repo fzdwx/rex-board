@@ -3,7 +3,7 @@ local model = require("rex-board.model")
 local function describe(cache, t, event)
   local kind, body = event.kind, event.text or ""
   local label = t[kind]
-  if kind == "upload" then return t.uploaded, body end
+  if kind == "upload" then return t.uploaded end
   if kind == "status" then return t[body] end
   if kind == "return" then return t.feedback, body end
   if kind == "accept" then return t.acceptEvent end
@@ -43,12 +43,27 @@ local function author(cache, t, id, actor)
 end
 
 return function(cache, card, t)
-  local events, decisions = {}, {}
+  local events, decisions, uploads = {}, {}, {}
   for _, event in ipairs(card.task.activity or {}) do
     local label, body = describe(cache, t, event)
     if label then
       label = label .. " · " .. author(cache, t, event.session_id, event.actor)
-      table.insert(events, {at = event.created_at, label = label, body = body, id = event.id})
+      local key
+      if event.kind == "upload" then
+        key = event.created_at:sub(1, 16) .. "/" .. (event.session_id or event.actor or "")
+      end
+      local batch = uploads[key]
+      if batch then
+        batch.count = batch.count + 1
+        batch.label = label .. "  ×" .. batch.count
+      else
+        local item = {at = event.created_at, label = label, body = body, id = event.id}
+        table.insert(events, item)
+        if key then
+          item.count = 1
+          uploads[key] = item
+        end
+      end
     end
     if event.kind == "accept" or event.kind == "return" then
       local state = event.kind == "accept" and "done" or "in_progress"

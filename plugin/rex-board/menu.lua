@@ -103,7 +103,6 @@ function menu.draw(s)
       local sideW = rex.text.width(side)
       s:write(x + 4, at, row.label, active and c.accent or c.ink, bg, true, w - 8 - sideW)
       s:write(x + w - 3 - sideW, at, side, c.active, bg, true)
-      if active then s:fill(x + 2, at, 1, step, c.accent) end
     else
       s:write(x + 3, at, row.label, active and c.accent or c.ink, bg, active, w - 6)
     end

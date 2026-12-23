@@ -33,8 +33,7 @@ local function create(block, flavor)
   state.session_view = flavor == "session"
   state.terminal_id = state.terminal_id or block.options.terminal_id
   state.selected = state.selected or block.options.task_id
-  state.theme = state.theme or block.options.theme
-  state.theme = state.theme == "dark" and "dark" or "light"
+  state.theme = nil
   state.lane = state.lane or 1
   cache.mode = "board"
   cache.query = ""
@@ -90,7 +89,7 @@ local function register(flavor, title)
         locale = { type = "string" },
         board_id = { type = "string" },
         source = { type = "string" },
-        theme = { type = "string" },
+        theme = { type = "string" }, -- Accept saved options from older splits. Rex controls the theme.
         task_id = { type = "string" },
         terminal_id = { type = "string" },
       },
@@ -101,7 +100,7 @@ local function register(flavor, title)
     key = input.key,
     on = { paste = input.paste, mouse = input.mouse, focus = focus },
     methods = {
-      ping = function() return { ok = true, version = "rex-board-lua/0.13.2" } end,
+      ping = function() return { ok = true, version = "rex-board-lua/0.17.1" } end,
       clipboard_upload = clipboard.method,
       status = function(block)
         local session = rex.session.view {}

@@ -20,7 +20,7 @@ const usage = `rex-board [--provider codex|agy] [--runtime ID] [--thread ID] [--
   context                         show runtime and session IDs, --block block:UUID to register a Rex pane
   list                            show tasks and drafts for this session
   project TASK_ID NAME            set project, use "" to clear
-  create KEY TITLE [DESCRIPTION]  add a task
+  create KEY TITLE [DESCRIPTION] [--attach FILE]...  add a task
   draft KEY TITLE [DESCRIPTION]   submit a draft for confirmation
   track KEY TITLE [DESCRIPTION]   reuse the current run's task or create a task
   confirm|discard DRAFT_ID
@@ -116,7 +116,11 @@ func run(args []string) (any, error) {
 	flags.Usage = func() { fmt.Fprintln(os.Stderr, usage) }
 	provider := flags.String("provider", os.Getenv("REX_BOARD_PROVIDER"), "agent provider")
 	runtimeID := flags.String("runtime", os.Getenv("REX_BOARD_RUNTIME_ID"), "registered runtime ID")
-	blockID := flags.String("block", os.Getenv("REX_BLOCK"), "Rex block ID")
+	var explicitBlock *string
+	flags.Func("block", "Rex block ID", func(value string) error {
+		explicitBlock = &value
+		return nil
+	})
 	thread := flags.String("thread", "", "provider conversation ID")
 	var project *string
 	flags.Func("project", "project for create, draft, track or list", func(value string) error {
@@ -141,10 +145,37 @@ func run(args []string) (any, error) {
 		return value, err
 	}
 	op := args[0]
+	var attachments []string
+	if op == "create" && len(args) >= 4 {
+		start := 3
+		if args[start] != "--attach" {
+			start++
+		}
+		for i := start; i < len(args); i += 2 {
+			if args[i] != "--attach" || i+1 == len(args) || args[i+1] == "" || args[i+1] == "--attach" {
+				return nil, errors.New(usage)
+			}
+			attachments = append(attachments, args[i+1])
+		}
+		args = args[:start]
+	}
 	if project != nil && op != "create" && op != "draft" && op != "track" && op != "list" {
 		return nil, errors.New("--project applies to create, draft, track or list")
 	}
 	switch op {
+	case "preview-window":
+		if len(args) != 4 {
+			return nil, errors.New("preview-window TASK FILE LOCALE")
+		}
+		path := "/api/tasks/" + url.PathEscape(args[1]) + "/attachments/" + url.PathEscape(args[2]) + "/preview-link"
+		var link map[string]string
+		if err := c.request(path, map[string]string{"locale": args[3]}, &link); err != nil {
+			return nil, err
+		}
+		if strings.HasPrefix(link["url"], "/preview/") {
+			link["url"] = c.base + link["url"]
+		}
+		return link, nil
 	case "show", "action", "attach":
 		if len(args) < 2 {
 			return nil, errors.New(usage)
@@ -218,7 +249,12 @@ func run(args []string) (any, error) {
 	}
 	host, _ := os.Hostname()
 	dir, _ := os.Getwd()
-	block := *blockID
+	var block string
+	if explicitBlock != nil {
+		block = *explicitBlock
+	} else {
+		block = terminalBlock(*provider, *thread, threads[*provider], os.Getenv("REX_BLOCK"))
+	}
 	if !strings.HasPrefix(block, "block:") || len(block) != 42 {
 		block = ""
 	}
@@ -244,6 +280,21 @@ func run(args []string) (any, error) {
 		}
 		if project != nil {
 			input.Project = *project
+		}
+		if len(attachments) > 0 {
+			c.http.Timeout = 30 * time.Second
+			defer func() {
+				if len(input.StagedFiles) > 0 {
+					_, _ = post("/api/tasks/staged-files/discard", map[string][]string{"ids": input.StagedFiles})
+				}
+			}()
+			for _, path := range attachments {
+				file, err := c.upload("/api/tasks/staged-files?", path)
+				if err != nil {
+					return nil, fmt.Errorf("attach %s: %w", path, err)
+				}
+				input.StagedFiles = append(input.StagedFiles, file.ID)
+			}
 		}
 		return post("/api/tracking/intake", input)
 	case "progress", "review", "blocked", "comment":
@@ -275,6 +326,9 @@ func main() {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+	if value == nil {
+		return
 	}
 	if err := json.NewEncoder(os.Stdout).Encode(value); err != nil {
 		fmt.Fprintln(os.Stderr, err)

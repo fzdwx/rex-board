@@ -1,3 +1,5 @@
+local multiline = require("rex-board.multiline")
+local creation = require("rex-board.creation")
 local i18n = require("rex-board.i18n")
 local model = require("rex-board.model")
 local panels = {}
@@ -14,47 +16,88 @@ local function panel(s, w, h, title)
   return x + 2, row + (h >= 13 and 3 or 1), y + h - (h >= 13 and 2 or 1)
 end
 
-local function newTask(s)
-  local cache, c = s.cache, s.colors
-  local w, h = math.min(s.width - 2, 72), math.min(math.max(10, s.height - 2), 22)
-  local x, y, bottom = panel(s, w, h, s.t.newTask)
-  local inputW = w - 4
-  local available = bottom - y - 1
-  local inputH = available >= 12 and 3 or 1
-  local gap = available >= 3 * (inputH + 1) + 2 and 1 or 0
-  local function field(id, label, input)
-    local active = cache.focus == id
-    local bg = active and c.tint or c.input
-    s:write(x, y, label, active and c.accent or c.body, c.paper, true)
-    s:fill(x, y + 1, inputW, inputH, bg)
-    s:hit(x, y, inputW, inputH + 1, "field", id)
-    local row = y + 1 + math.floor(inputH / 2)
-    if active then
-      s:field(x + 1, row, inputW - 2, input, bg)
-    else
-      s:write(x + 1, row, input.text, c.ink, bg, false, inputW - 2)
-    end
-    y = y + inputH + 1 + gap
+local function description(s, x, y, width, height, active, bg)
+  local field, c = s.cache.description, s.colors
+  local lines, row, column, caret = multiline.layout(field, width)
+  local first = active and math.max(1, row - height + 1) or 1
+  for i = first, math.min(#lines, first + height - 1) do
+    s:write(x, y + i - first, lines[i], c.ink, bg, false, width)
   end
+  if active and not field.selected then
+    s:write(x + column, y + row - first, caret, c.onButton, c.button)
+  end
+end
+
+local function newTask(s)
+  local cache, c, t = s.cache, s.colors, s.t
+  local w, h = math.min(s.width - 2, 76), math.min(math.max(10, s.height - 2), 24)
+  if h == 13 then h = 12 end
+  local x, y, bottom = panel(s, w, h, t.newTask)
+  local inputW = w - 4
+  local extra = bottom - y - 8
+  local gap = extra >= 6 and 1 or 0
+  local lines = 1 + math.min(3, extra - 3 * gap)
+  local function field(id, label, height)
+    local input, active = cache[id], cache.focus == id
+    local bg = active and c.tint or c.input
+    if active and id == "description" and input.selected then bg = c.activeTint end
+    s:write(x, y, label, active and c.accent or c.body, c.paper, true)
+    if id == "description" and inputW > rex.text.width(label) + rex.text.width(t.newline) then
+      s:write(x + inputW - rex.text.width(t.newline), y, t.newline, c.muted, c.paper)
+    end
+    s:fill(x, y + 1, inputW, height, bg)
+    s:hit(x, y, inputW, height + 1, "field", id)
+    if id == "description" then
+      description(s, x + 1, y + 1, inputW - 2, height, active, bg)
+    elseif active then
+      s:field(x + 1, y + 1, inputW - 2, input, bg)
+    else
+      s:write(x + 1, y + 1, input.text, c.ink, bg, false, inputW - 2)
+    end
+    y = y + height + 1 + gap
+  end
+  local titleRow = y
+  field("title", t.title, 1)
   local right = x + inputW
   for _, id in ipairs({"backlog", "todo"}) do
     local active = cache.initialStatus == id
-    local size = rex.text.width(s.t[id]) + 2
+    local size = rex.text.width(t[id]) + 2
     right = right - size
-    s:button(right, y, size, 1, s.t[id], active and c.onButton or c.body, active and c.button or c.input, "initialStatus", id)
+    s:button(right, titleRow, size, 1, t[id], active and c.onButton or c.body, active and c.button or c.input, "initialStatus", id)
     right = right - 1
   end
-  if right - x >= 15 then s:write(right - 7, y, "Ctrl T", c.muted, c.paper) end
-  field("title", s.t.title, cache.title)
-  field("description", s.t.description, cache.description)
-  field("project", s.t.projectField, cache.project)
-  if cache.formError then
-    s:write(x, bottom - 1, i18n.error(s.t, cache.formError), c.danger, c.paper, false, inputW)
+  if right - x >= 15 then s:write(right - 7, titleRow, "Ctrl T", c.muted, c.paper) end
+  field("description", t.description, lines)
+  field("project", t.projectField, 1)
+  local path = cache.focus == "path"
+  if path then
+    s:write(x, y, t.pathHint, c.accent, c.paper, true, inputW)
+    s:fill(x, y + 1, inputW, 1, c.tint)
+    s:field(x + 1, y + 1, inputW - 2, cache.path, c.tint)
+  else
+    creation.draw(s, x, y, inputW, bottom - y - 1)
   end
-  local button = cache.saving and s.t.creating or s.t.create
-  local buttonW = rex.text.width(button) + 2
+  local status = bottom - 1
+  if path and status == y + 1 then status = y end
+  if cache.transfer then
+    local transfer = cache.transfer
+    local percent = math.floor(transfer.offset * 100 / (math.ceil(transfer.size / 3) * 4))
+    s:fill(x, status, inputW, 1, c.paper)
+    s:write(x, status, t.uploading .. " " .. percent .. "%  " .. transfer.name, c.accent, c.paper, true, inputW)
+  elseif cache.formError then
+    s:fill(x, status, inputW, 1, c.paper)
+    s:write(x, status, i18n.error(t, cache.formError), c.danger, c.paper, false, inputW)
+  elseif not path and #cache.creation.files > 0 and inputW >= rex.text.width(t.fileKeys) then
+    s:write(x, status, t.fileKeys, c.muted, c.paper)
+  end
+  local button = path and t.addFile or (cache.saving and t.creating or t.create)
+  local label = path and t.cancel or t.pick
+  local buttonW, pickW = rex.text.width(button) + 2, rex.text.width(label) + 2
+  s:button(x, bottom, pickW, 1, label, c.accent, c.tint, "ctrl+o")
   s:button(x + inputW - buttonW, bottom, buttonW, 1, button, c.onButton, c.button, "enter")
-  s:write(x, bottom, s.t.nextField, c.muted, c.paper)
+  if inputW - buttonW - pickW >= rex.text.width(t.nextField) + 4 and not path then
+    s:write(x + pickW + 2, bottom, t.nextField, c.muted, c.paper)
+  end
 end
 
 local function editProject(s)

@@ -224,7 +224,9 @@ end
 
 local clipboard = require("rex-board.clipboard")
 
-local function files(block, t, task, finish)
+local attachments = require("rex-board.attachments")
+
+local function files(block, t, task, finish, selected)
   local function submit(file)
     local result, err = api.file(block, task, file)
     if not result then return err end
@@ -239,13 +241,11 @@ local function files(block, t, task, finish)
       if image then
         file, size = {image = image, name = "clipboard.png"}, math.floor(#image * 3 / 4) - #image:match("=*$")
       elseif path:sub(1, 1) == "/" then
-        local stat = rex.exec({"stat", "-Lc", "%s:%f", "--", path}, {timeout = 2})
-        if not stat or not stat.ok then return "fileError" end
-        size = tonumber(stat.stdout:match("^(%d+):8%x%x%x"))
+        size = api.fileSize(path)
         file = {path = path, name = path:match("([^/]+)$")}
       end
       if not size or size > 33554432 then return "fileError" end
-      menu.open(block, t.upload, {{label = size .. " B · " .. file.name, run = function()
+      menu.open(block, t.upload, {{label = attachments.size(size) .. " · " .. file.name, run = function()
         return submit(file)
       end}})
     end
@@ -258,7 +258,7 @@ local function files(block, t, task, finish)
     {label = "＋ " .. t.upload, run = upload},
   }
   for _, file in ipairs(task.attachments or {}) do
-    table.insert(rows, {label = file.name .. "  ·  " .. file.size .. " B", run = function()
+    local function actions()
       menu.open(block, file.name, {
         {label = t.download, run = function()
           menu.form(block, t.download, {{key = "path", label = t.download}}, function(values)
@@ -266,13 +266,20 @@ local function files(block, t, task, finish)
             return submit({id = file.id, output = values.path})
           end)
         end},
+        {label = t.preview, run = function()
+          local err = clipboard.preview(block, file)
+          if not err then menu.close(block) end
+          return err
+        end},
         {label = t.remove_file, run = function()
           menu.open(block, t.remove_file, {{label = file.name .. " · " .. t.confirmAction, run = function()
             return submit({id = file.id})
           end}})
         end},
       })
-    end})
+    end
+    if file.id == selected then return actions() end
+    table.insert(rows, {label = file.name .. "  ·  " .. attachments.size(file.size), run = actions})
   end
   menu.open(block, t.files, rows)
   block.cache.menu.uploadTarget = task.id
@@ -298,7 +305,7 @@ function collaboration.actions(block, t, task, add, change, finish, navigate)
   add("c", "newComment", function() composer.focus(block) end)
   add("g", "relations", function() relations(block, t, task, change, navigate) end)
   add("o", "manageComments", function() comments(block, t, task, change) end)
-  add("f", "files", function() files(block, t, task, finish) end)
+  add("f", "files", function(id) files(block, t, task, finish, id) end)
   if task.column_id == "in_review" and #block.cache.selected.children == 0 then
     add("z", "feedback", function()
       menu.form(block, t.feedback, {{key = "value", label = t.reason}}, function(fields)

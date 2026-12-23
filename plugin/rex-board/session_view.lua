@@ -8,7 +8,6 @@ local function taskRow(s, card, row, y, height)
   local bg = selected and c.tint or c.paper
   local x, w = 4, s.width - 6
   s:fill(2, y, s.width - 2, height, bg)
-  if selected then s:fill(2, y, 1, height, c.accent) end
   s:hit(2, y, s.width - 2, height, "card", {lane = 1, row = row, id = card.task.id})
   local top = y + (height >= 6 and 1 or 0)
   local color = ({c.muted, c.active, c.review, c.danger, c.success, c.muted, c.muted})[card.status.lane]
@@ -16,9 +15,12 @@ local function taskRow(s, card, row, y, height)
   local statusW = math.min(width(status), math.floor(w * 0.42))
   s:write(x + w - statusW, top, status, color, bg, true, statusW)
   local ref = card.ref
+  local count = #(card.task.attachments or {})
+  if count > 0 then ref = ref .. "  📎 " .. count end
   if (card.task.project or "") ~= "" then ref = ref .. "  ·  " .. card.task.project end
   s:write(x, top, ref, c.muted, bg, false, w - statusW - 2)
-  s:write(x, top + 1, card.title, selected and c.accent or c.ink, bg, true, w)
+  if selected then s:write(x, top, card.ref, c.onButton, c.button, true, w - statusW - 2) end
+  s:write(x, top + 1, card.title, c.ink, bg, true, w)
   if height >= 3 then
     local summary = card.preview or card.description
     if #card.waiting > 0 then

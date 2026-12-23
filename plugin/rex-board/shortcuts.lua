@@ -45,7 +45,7 @@ function shortcuts.register(options)
     run = function(ctx)
       if not ctx.session_id or not ctx.block_id then return end
       local id = shortcuts.open(ctx.session_id, ctx.block_id, {
-        locale = options.locale, theme = options.theme,
+        locale = options.locale,
         api_url = (options.api_url or "http://127.0.0.1:4318"):gsub("/+$", ""),
       })
       if id then return rex.session.focus_block {block_id = id} end

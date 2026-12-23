@@ -72,9 +72,13 @@ function api.snapshot(block, all)
   return board
 end
 
-function api.create(block, title, description, project)
+function api.create(block, ids)
+  local cache = block.cache
   return request(block, "/api/tasks", {
-    board_id = block.state.board_id, column_id = block.cache.initialStatus, title = trim(title), description = trim(description), project = trim(project),
+    board_id = block.state.board_id, column_id = cache.initialStatus, request_id = cache.creation.id,
+    title = trim(cache.title.text), project = trim(cache.project.text),
+    description = trim(cache.description.left .. cache.description.right),
+    staged_files = #ids > 0 and ids or nil,
   })
 end
 
@@ -106,8 +110,43 @@ function api.board(block, board, action)
   return request(block, "/api/boards/" .. board.id .. "/actions", action)
 end
 
+function api.preview(block, file)
+  return request(block, "/api/tasks/" .. file.task_id .. "/attachments/" .. file.id .. "/preview")
+end
+
+function api.previewWindow(block, file)
+  local path = "/api/tasks/" .. file.task_id .. "/attachments/" .. file.id .. "/preview-link"
+  local window, err = request(block, path, {locale = block.state.locale})
+  if not window then return nil, err end
+  if type(window.url) ~= "string" then return nil, "previewFailed" end
+  if window.url:match("^/preview/%w+$") then window.url = api.url(block) .. window.url end
+  if not window.url:match("^https?://[%w%.%-%[%]:]+/[%w%._%-%/]*preview/%w+$") then return nil, "invalidURL" end
+  return window
+end
+
 function api.uploadWindow(block, task)
   return request(block, "/api/tasks/" .. task.id .. "/upload-window", {locale = block.state.locale})
+end
+
+local function encodeName(name)
+  return (name:gsub("([^%w%._%-])", function(c) return string.format("%%%02X", c:byte()) end))
+end
+
+function api.fileSize(path)
+  local stat = rex.exec({"stat", "-Lc", "%s:%f", "--", path}, {timeout = 2})
+  return stat and stat.ok and tonumber(stat.stdout:match("^(%d+):8%x%x%x"))
+end
+
+function api.stage(block, file)
+  if file.path then
+    local size = api.fileSize(file.path)
+    if not size or size > 33554432 then return nil, "fileError" end
+  end
+  return request(block, "/api/tasks/staged-files?name=" .. encodeName(file.name), nil, file)
+end
+
+function api.discard(block, ids)
+  if #ids > 0 then return request(block, "/api/tasks/staged-files/discard", {ids = ids}) end
 end
 
 function api.file(block, task, file)
@@ -130,7 +169,7 @@ function api.file(block, task, file)
     end
     return request(block, path .. "/delete", { revision = task.revision })
   end
-  local name = file.name:gsub("([^%w%._%-])", function(c) return string.format("%%%02X", c:byte()) end)
+  local name = encodeName(file.name)
   return request(block, path .. "?actor=user&revision=" .. task.revision .. "&name=" .. name, nil, file)
 end
 

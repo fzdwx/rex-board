@@ -317,14 +317,42 @@ func (store *Store) SetProject(ctx context.Context, taskID, project string) (str
 }
 
 func (store *Store) CreateTask(ctx context.Context, task domain.Task) (domain.Task, error) {
+	return store.CreateWithFiles(ctx, task, "", nil)
+}
+
+func (store *Store) CreateWithFiles(ctx context.Context, task domain.Task, requestID string, ids []string) (domain.Task, error) {
 	tx, err := store.database.BeginTx(ctx, nil)
 	if err != nil {
 		return task, err
 	}
 	defer tx.Rollback()
+	key := "ui:" + requestID
+	var signature string
+	if requestID != "" {
+		signature = fingerprint(task.Title, task.Description, task.Project, task.ColumnID, task.BoardID, ids)
+		existing, err := receipt(ctx, tx, key, signature)
+		if err != nil {
+			return task, err
+		}
+		if existing != "" {
+			return readTask(tx.QueryRowContext(ctx, taskQuery+" WHERE t.id=?", existing))
+		}
+	}
+	files, err := stagedFiles(ctx, tx, ids)
+	if err != nil {
+		return task, err
+	}
 	task, err = insertTask(ctx, tx, task)
 	if err != nil {
 		return task, err
+	}
+	if err = publishFiles(ctx, tx, task.ID, "", files); err != nil {
+		return task, err
+	}
+	if requestID != "" {
+		if err = saveReceipt(ctx, tx, key, task.ID, signature); err != nil {
+			return task, err
+		}
 	}
 	return task, tx.Commit()
 }

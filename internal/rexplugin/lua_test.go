@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,6 +28,19 @@ func TestLuaBoard(t *testing.T) {
 	if err := os.CopyFS(dir, os.DirFS("../../plugin")); err != nil {
 		t.Fatal(err)
 	}
+	// Capture the URL passed to the desktop app in this headless Rex session.
+	adapter := filepath.Join(dir, "rex-board", "clipboard.lua")
+	lua, err := os.ReadFile(adapter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handoff := filepath.Join(dir, "opened-url")
+	script := strings.Replace(string(lua), "local function ownerID(block)", "local function ownerID(block)\n  if true then return 'test' end", 1)
+	script = strings.Replace(script, "local function openWindow(owner, window)", fmt.Sprintf("local function openWindow(owner, window)\n  if true then rex.exec({'tee', %q}, {stdin=window.url}) return end", handoff), 1)
+	if err := os.WriteFile(adapter, []byte(script), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", dir)
 	config := filepath.Join(dir, "init.lua")
 	store, err := storage.Open(filepath.Join(dir, "board.sqlite"))
 	if err != nil {
@@ -131,6 +145,24 @@ require("rex-board.shortcuts").register({api_url = %q, locale = "en"})`, api.URL
 	screen("No tasks to do")
 	screen("In progress")
 	screen("In review")
+
+	// Change the host theme on the same block so cached styles must adapt.
+	setTheme := func(scheme, background string) {
+		t.Helper()
+		vt := append([]string{"capture", "--format=vt", "--trim"}, target...)
+		payload := fmt.Sprintf("{\"scheme\":%q}", scheme)
+		rex(append(append([]string{"block", "call"}, target...), "set_theme", payload)...)
+		waitFor("\x1b[48;5;"+background+"m", vt...)
+		frame := rex(vt...)
+		if strings.Contains(frame, "38;2;") || strings.Contains(frame, "48;2;") {
+			t.Fatalf("board overrides Rex palette in %s mode", scheme)
+		}
+	}
+	setTheme("dark", "234")
+	setTheme("light", "254")
+	keys("t")
+	waitFor("\x1b[48;5;254m", append([]string{"capture", "--format=vt", "--trim"}, target...)...)
+	setTheme("dark", "234")
 	keys("y")
 	resize(210, 45)
 	screen("Blocked")
@@ -389,6 +421,8 @@ require("rex-board.shortcuts").register({api_url = %q, locale = "en"})`, api.URL
 	}
 	resize(78, 44)
 	screen("Edited ticket")
+	setTheme("light", "252")
+	setTheme("dark", "237")
 	detail := target
 	target = main
 	keys("down")
@@ -622,6 +656,8 @@ require("rex-board.shortcuts").register({api_url = %q, locale = "en"})`, api.URL
 	screen("Linked title")
 	screen("Mobile")
 	screen("Checking layout")
+	setTheme("light", "253")
+	setTheme("dark", "235")
 	keys("/", "s", "i", "d", "e", "enter")
 	screen("1 / 1")
 	click(6, 8)
@@ -667,6 +703,154 @@ require("rex-board.shortcuts").register({api_url = %q, locale = "en"})`, api.URL
 	screen("No tasks linked to this session")
 	keys("l")
 	screen("这个会话还没有关联任务")
+
+	target = newBoard(api.URL, "en")
+	resize(110, 30)
+	screen("New task")
+	targetID := func() string {
+		t.Helper()
+		var status struct {
+			ID string `json:"comment_task_id"`
+		}
+		if err := json.Unmarshal([]byte(rex("block", "call", "-s", target[1], "-b", target[3], "status", "{}")), &status); err != nil || status.ID == "" {
+			t.Fatalf("missing clipboard target: %+v %v", status, err)
+		}
+		return status.ID
+	}
+	countFiles := func() int {
+		t.Helper()
+		entries, err := os.ReadDir(filepath.Join(dir, "board.sqlite.attachments"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(entries)
+	}
+	before := countFiles()
+	keys("n")
+	cancelled := targetID()
+	if !strings.Contains(upload(cancelled, "temporary.tmp", 1), `"ok":true`) {
+		t.Fatal("paste rejected")
+	}
+	screen("✓ temporary.tmp")
+	keys("esc")
+	screen("New task")
+	if countFiles() != before {
+		t.Fatal("cancelled file left on disk")
+	}
+	keys("n")
+	active := targetID()
+	if !strings.Contains(upload(cancelled, "old.zip", 1), "target") {
+		t.Fatal("accepted stale upload")
+	}
+	pasteText("Create with files")
+	keys("tab")
+	pasteText("first line\r\n第二行")
+	keys("shift+enter")
+	pasteText("third line")
+	screen("第二行")
+	screen("third line")
+	keys("ctrl+o")
+	missing := filepath.Join(dir, "retry.txt")
+	pasteText(missing)
+	keys("enter")
+	screen("Retry")
+	keys("enter")
+	screen("Retry or remove failed files")
+	if err := os.WriteFile(missing, []byte("retry"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	keys("ctrl+r")
+	screen("✓ retry.txt")
+	pasteText("data:image/png;base64," + png)
+	screen("✓ clipboard.png")
+	if !strings.Contains(upload(active, "remove.txt", 1), `"ok":true`) {
+		t.Fatal("cannot add file")
+	}
+	screen("✓ remove.txt")
+	keys("ctrl+d")
+	chunk := func(offset int) {
+		t.Helper()
+		args := fmt.Sprintf(`{"task":%q,"name":"资料目录.zip","token":"zip","offset":%d,"size":393216,"data":"%s"}`, active, offset, strings.Repeat("YWFh", 65536))
+		cmd := command("block", "call", "-s", target[1], "-b", target[3], "clipboard_upload", "-")
+		cmd.Stdin = strings.NewReader(args)
+		if output, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(output), `"ok":true`) {
+			t.Fatalf("chunk %d: %v %.200s", offset, err, output)
+		}
+	}
+	chunk(0)
+	screen("Uploading 50%")
+	keys("enter")
+	screen("Uploading 50%")
+	chunk(262144)
+	screen("✓ 资料目录.zip")
+	screen("384.0 KB")
+	keys("enter")
+	screen("Task created")
+	tasks, err = store.ListTasks(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var created string
+	for _, task := range tasks {
+		if task.Title == "Create with files" {
+			if created != "" || task.Description != "first line\n第二行\nthird line" {
+				t.Fatal(task)
+			}
+			created = task.ID
+		}
+	}
+	details, err := store.Details(t.Context())
+	if err != nil || created == "" || countFiles() != before+3 {
+		t.Fatalf("creation %q: %v, files: %d", created, err, countFiles()-before)
+	}
+	attached := map[string]bool{}
+	for _, file := range details.Attachments {
+		if file.TaskID == created {
+			attached[file.Name] = true
+		}
+	}
+	if len(attached) != 3 || !attached["资料目录.zip"] || !attached["clipboard.png"] || !attached["retry.txt"] {
+		t.Fatal(attached)
+	}
+	resize(158, 49)
+	screen("📎 3")
+	keys("enter")
+	screen("Attachments  3")
+	screen("384.0 KB")
+	screen("Preview")
+	screen("▀")
+	screen("Uploaded · User")
+	openPreview := func(name, suffix string) []byte {
+		t.Helper()
+		keys("f")
+		screen("资料目录.zip")
+		pasteText(name)
+		keys("enter", "down", "enter")
+		screen("Attachments  3")
+		link, err := os.ReadFile(handoff)
+		if err != nil || !strings.HasPrefix(string(link), api.URL+"/preview/") {
+			t.Fatalf("preview handoff: %s %v", link, err)
+		}
+		if err := os.Remove(handoff); err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.Get(string(link) + suffix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, err := io.ReadAll(resp.Body)
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("preview %s: %v", resp.Status, err)
+		}
+		return data
+	}
+	if base64.StdEncoding.EncodeToString(openPreview("clipboard.png", "/file")) != png {
+		t.Fatal("image preview mismatch")
+	}
+	if !strings.Contains(string(openPreview("retry.txt", "")), ">retry</pre>") {
+		t.Fatal("missing text preview")
+	}
 
 	target = newBoard("invalid", "zh-CN")
 	resize(100, 20)

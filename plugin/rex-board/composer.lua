@@ -1,3 +1,4 @@
+local multiline = require("rex-board.multiline")
 local api = require("rex-board.api")
 local model = require("rex-board.model")
 local panes = require("rex-board.panes")
@@ -98,14 +99,9 @@ function composer.send(block)
   end
 end
 
-local char = "[%z\1-\127\194-\244][\128-\191]*"
-
 function composer.insert(block, value)
   composer.focus(block)
-  local field = draft(block.cache)
-  if field.selected then field.left, field.right, field.selected = "", "", nil end
-  value = value:gsub("\r\n?", "\n"):gsub("[%z\1-\8\11-\31\127]", "")
-  field.left = field.left .. value
+  multiline.insert(draft(block.cache), value)
 end
 
 function composer.key(block, event)
@@ -120,58 +116,9 @@ function composer.key(block, event)
     cache.formError = clipboard.pick(block)
   elseif k == "enter" then
     composer.send(block)
-  elseif k == "shift+enter" or k == "ctrl+j" then
-    composer.insert(block, "\n")
-  elseif k == "ctrl+a" or k == "cmd+a" then
-    f.selected = true
-  elseif k == "ctrl+c" or k == "cmd+c" then
-    block:copy(f.left .. f.right)
-  elseif k == "ctrl+u" or (f.selected and (k == "backspace" or k == "delete")) then
-    f.left, f.right, f.selected = "", "", nil
-  elseif k == "left" or k == "backspace" then
-    local last = f.left:match("(" .. char .. ")$") or ""
-    f.left, f.selected = f.left:sub(1, #f.left - #last), nil
-    if k == "left" then f.right = last .. f.right end
-  elseif k == "right" or k == "delete" then
-    local first = f.right:match("^" .. char) or ""
-    f.right, f.selected = f.right:sub(#first + 1), nil
-    if k == "right" then f.left = f.left .. first end
-  elseif k == "home" or k == "end" then
-    local all = f.left .. f.right
-    f.left, f.right, f.selected = k == "home" and "" or all, k == "end" and "" or all, nil
-  elseif event.text and event.text ~= "" then
-    composer.insert(block, event.text)
-  elseif k == "space" then
-    composer.insert(block, " ")
-  elseif #k == 1 then
-    composer.insert(block, k)
+  else
+    multiline.key(block, f, event)
   end
-end
-
--- Track the caret in terminal cells, retaining literal newlines and whitespace.
-local function layout(field, width)
-  local value = field.left .. field.right
-  local lines, start, used = {}, 1, 0
-  local row, column, caret
-  local function finish(i)
-    table.insert(lines, (value:sub(start, i - 1):gsub("\t", "    ")))
-    start, used = i, 0
-  end
-  for i, ch in (value .. " "):gmatch("()(" .. char .. ")") do
-    local cells = ch == "\t" and 4 or rex.text.width(ch)
-    if ch ~= "\n" and used + cells > width then finish(i) end
-    if i == #field.left + 1 then
-      row, column, caret = #lines + 1, used, ch:match("%c") and " " or ch
-    end
-    if ch == "\n" then
-      finish(i)
-      start = i + 1
-    else
-      used = used + cells
-    end
-  end
-  finish(#value + 1)
-  return lines, row, column, caret
 end
 
 function composer.draw(s, x, bottom, w)
@@ -185,7 +132,7 @@ function composer.draw(s, x, bottom, w)
   local files = clipboard.pending(cache.selected.task, field)
   local filled = field and (field.left ~= "" or field.right ~= "")
   local lines, row, column, caret = {""}, 1, 0, " "
-  if filled then lines, row, column, caret = layout(field, textWidth) end
+  if filled then lines, row, column, caret = multiline.layout(field, textWidth) end
   local count = math.min(#lines, s.height >= 20 and 4 or 1)
   local first = math.max(1, row - count + 1)
   local pad = s.height >= 20 and 1 or 0

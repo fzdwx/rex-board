@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -12,7 +13,8 @@ import (
 )
 
 func TestAgentTracking(t *testing.T) {
-	store, err := storage.Open(filepath.Join(t.TempDir(), "board.sqlite"))
+	storeDir := t.TempDir()
+	store, err := storage.Open(filepath.Join(storeDir, "board.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,6 +56,22 @@ func TestAgentTracking(t *testing.T) {
 	if _, err := run([]string{"mode", "manual"}); err == nil {
 		t.Fatal("unexpected mode command")
 	}
+	const pane = "block:01234567-1234-4567-8901-012345678912"
+	t.Setenv("REX_BLOCK", pane)
+	call("context")
+	other := call("--thread", "thread-2", "context")
+	checkBlock := func(id any, want string) {
+		t.Helper()
+		session, err := store.GetSession(t.Context(), id.(string))
+		if err != nil || session.BlockID != want {
+			t.Fatalf("session %v: block %q, want %q: %v", id, session.BlockID, want, err)
+		}
+	}
+	checkBlock(ctx["session_id"], pane)
+	checkBlock(other["session_id"], "")
+	call("--thread", "thread-2", "--block", pane, "context")
+	checkBlock(other["session_id"], pane)
+	t.Setenv("REX_BLOCK", "")
 	task := call("track", "item1", "实现搜索")["task_id"].(string)
 	check("task_id", task, "track", "item1", "实现搜索")
 	check("state", "blocked", "blocked", task, "等待权限")
@@ -125,4 +143,47 @@ func TestAgentTracking(t *testing.T) {
 	checkList(project, 1)
 	check("project", "", "project", card["task_id"].(string), "")
 	checkList("", 3)
+
+	dir := t.TempDir()
+	first, second := filepath.Join(dir, "截图 1.png"), filepath.Join(dir, "notes.md")
+	if err = os.WriteFile(first, []byte("png"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"--project", project, "create", "files", "任务", "one\ntwo", "--attach", first, "--attach", second}
+	if _, err = run(args); err == nil {
+		t.Fatal("accepted missing file")
+	}
+	checkList(project, 1)
+	if err = os.WriteFile(second, []byte("notes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	id := call(args...)["task_id"].(string)
+	check("task_id", id, args...)
+	checkList(project, 2)
+	shown := call("show", id)
+	if len(shown["attachments"].([]any)) != 2 || shown["description"] != "one\ntwo" {
+		t.Fatal(shown)
+	}
+	for _, record := range shown["activity"].([]any) {
+		event := record.(map[string]any)
+		if event["kind"] == "upload" && (event["actor"] != "agent" || event["session_id"] == "") {
+			t.Fatal(event)
+		}
+	}
+	if err = os.WriteFile(second, []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = run(args); err == nil {
+		t.Fatal("request key reused with different files")
+	}
+	if _, err = run(args[:6]); err == nil {
+		t.Fatal("request key reused without files")
+	}
+	if _, err = run([]string{"create", "key", "title", "--attach"}); err == nil {
+		t.Fatal("missing attachment path")
+	}
+	files, err := os.ReadDir(filepath.Join(storeDir, "board.sqlite.attachments"))
+	if err != nil || len(files) != 2 {
+		t.Fatalf("files after retries: %v %v", files, err)
+	}
 }

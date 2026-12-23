@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="{{if .Chinese}}zh-CN{{else}}en{{end}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Name}} · Rex Board</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f4f6fa; --paper: #fff; --soft: #f6f8fb; --line: #dfe4ed;
+  --ink: #192235; --muted: #65718a; --accent: #4845c6;
+  --key: #2255aa; --string: #06704f; --number: #ae460b; --literal: #8544ba;
+  --mono: 14px/1.75 "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #11141a; --paper: #1a1e27; --soft: #222936; --line: #333a49;
+    --ink: #e7ebf4; --muted: #a1acc2; --accent: #afa9ff;
+    --key: #91b9ff; --string: #78dbb4; --number: #ffb885; --literal: #d2a4ff;
+  }
+}
+* { box-sizing: border-box }
+body { margin:0; color:var(--ink); background:var(--bg); font:15px/1.6 Inter, system-ui, sans-serif }
+header { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:20px; padding:13px 4vw; min-height:68px; background:var(--paper); border-bottom:1px solid var(--line) }
+header h1 { flex:1; font-size:16px; font-weight:600; margin:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.size { color:var(--muted); font-size:13px }
+.download { background:#5145ce; color:white; text-decoration:none; border-radius:8px; padding:8px 16px; font-weight:600; font-size:14px }
+.download:hover { background:#4034b8 }
+main { min-height:calc(100dvh - 68px); display:grid; grid-template-columns:100%; place-items:center }
+main img,video { display:block; max-height:calc(100dvh - 110px); max-width:94vw; margin:20px auto; box-shadow:0 3px 22px #19223d1a; background:white }
+audio { width:min(88vw,580px) }
+iframe { width:100%; border:0; height:calc(100dvh - 68px) }
+article { align-self:start; background:var(--paper); width:min(94vw,1120px); margin:24px auto; border:1px solid var(--line); border-radius:12px; box-shadow:0 2px 6px #19223d06; overflow:hidden }
+.notice { color:var(--muted); background:var(--soft); border-bottom:1px solid var(--line); margin:0; padding:12px 24px }
+pre, .tree { white-space:pre-wrap; overflow-wrap:anywhere; margin:0; padding:clamp(14px,3vw,32px); font:var(--mono); tab-size:4 }
+.office { font:16px/1.9 Inter,system-ui,sans-serif }
+.hex,.chroma { white-space:pre; overflow-x:auto }
+.switch { display:flex; background:var(--soft); padding:3px; border:1px solid var(--line); border-radius:9px }
+.switch label { padding:4px 14px; color:var(--muted); cursor:pointer; font-weight:550; font-size:14px }
+.switch input { position:absolute; opacity:0; width:1px; height:1px }
+.switch input:checked + label { background:var(--paper); border-radius:6px; color:var(--accent); box-shadow:0 1px 3px #17294b24 }
+.switch input:focus-visible + label { outline:2px solid var(--accent) }
+body:has(#source:checked) .formatted,body:has(#render:checked) .source { display:none }
+.markdown { max-width:900px; margin:auto; padding:clamp(18px,4vw,48px); font-size:16px; line-height:1.8; overflow-wrap:anywhere }
+.markdown > :first-child { margin-top:0 }
+.markdown > :last-child { margin-bottom:0 }
+.markdown :is(h1,h2,h3,h4) { line-height:1.35; margin:1.5em 0 .55em; scroll-margin-top:130px }
+.markdown :is(h1,h2) { padding-bottom:.35em; border-bottom:1px solid var(--line) }
+.markdown h1 { font-size:1.9em }
+.markdown h2 { font-size:1.4em }
+.markdown a { color:var(--accent); text-underline-offset:3px }
+.markdown blockquote { border-left:3px solid var(--accent); margin:1em 0; padding:0 1em; color:var(--muted) }
+.markdown :is(ul,ol) { padding-left:1.5em }
+.markdown li:has(>input[type=checkbox]) { list-style:none }
+.markdown hr { border:0; border-top:1px solid var(--line) }
+.markdown code { font:var(--mono); border-radius:5px; background:var(--soft); padding:.18em .35em }
+.markdown pre { padding:16px 20px; background:var(--soft); border-radius:8px; white-space:pre; overflow-x:auto }
+.markdown pre code { padding:0 }
+.grid { max-height:calc(100dvh - 135px); overflow:auto }
+table { border-collapse:collapse; width:100%; font-size:14px }
+.markdown table { display:block; overflow-x:auto }
+td,th { text-align:left; border:1px solid var(--line); padding:9px 16px; white-space:pre-wrap; overflow-wrap:anywhere; min-width:90px; max-width:520px }
+th { background:var(--soft); position:sticky; top:0 }
+tbody tr:nth-child(even), tbody tr:hover,summary:hover { background:var(--soft) }
+.tree { white-space:normal; overflow:auto }
+.tree .branch { margin-left:.5em; padding-left:1.5em; border-left:1px solid var(--line) }
+.tree .leaf,.tree .end { padding-left:1.2em }
+.tree span { white-space:pre-wrap }
+summary { cursor:pointer; border-radius:4px }
+summary::marker { color:var(--muted) }
+details[open] > summary .collapsed { display:none }
+.key,.chroma :is(.na,.nf,.nc,.nt,.nb) { color:var(--key) }
+.string,.chroma :is(.s,.s1,.s2,.sb,.sa,.sr,.sc,.sd,.sx) { color:var(--string) }
+.number,.chroma :is(.m,.mb,.mi,.mf,.mh,.mo) { color:var(--number) }
+.literal,.chroma :is(.k,.kc,.kn,.kd,.kr,.kt,.o,.ow) { color:var(--literal) }
+.chroma :is(.c,.c1,.cm,.cp,.cs,.ln) { color:var(--muted) }
+.chroma .ln { user-select:none; margin-right:1.5em }
+@media(max-width:620px) {
+  header { gap:10px; flex-wrap:wrap; padding:12px }
+  .switch { order:1; margin:auto; justify-content:center; flex-basis:100% }
+  .switch label { flex:1; text-align:center }
+  .download { padding:7px 10px }
+  article { margin:12px auto }
+  .tree .branch { padding-left:.5em }
+  .grid { max-height:calc(100dvh - 155px) }
+}
+</style>
+</head>
+<body>
+<header>
+<h1 title="{{.Name}}">{{.Name}}</h1>
+<span class="size">{{.Size}}</span>
+{{if or .Rendered .Tree .Rows}}
+<div class="switch">
+<input type="radio" id="render" name="view" checked><label for="render">{{if .Chinese}}预览{{else}}Preview{{end}}</label>
+<input type="radio" id="source" name="view"><label for="source">{{if .Chinese}}源码{{else}}Source{{end}}</label>
+</div>
+{{end}}
+<a class="download" href="/preview/{{.Token}}/download" download="{{.Name}}">{{if .Chinese}}下载原文件{{else}}Download{{end}}</a>
+</header>
+<main>
+{{if eq .Kind "image"}}<a href="/preview/{{.Token}}/file"><img src="/preview/{{.Token}}/file" alt="{{.Name}}"></a>
+{{else if eq .Kind "pdf"}}<iframe src="/preview/{{.Token}}/file" title="{{.Name}}"></iframe>
+{{else if eq .Kind "video"}}<video controls playsinline src="/preview/{{.Token}}/file"></video>
+{{else if eq .Kind "audio"}}<audio controls src="/preview/{{.Token}}/file"></audio>
+{{else}}
+<article>
+{{if eq .Kind "office"}}<p class="notice">{{if .Chinese}}文档正文 · 原始排版请下载查看{{else}}Extracted text · Download for original formatting{{end}}</p>
+{{else if eq .Kind "zip"}}<p class="notice">{{if .Chinese}}压缩包内容{{else}}Archive contents{{end}}</p>
+{{else if eq .Kind "hex"}}<p class="notice">{{if .Chinese}}二进制预览 · 下载后可用对应应用打开{{else}}Binary preview · Download to open in its original app{{end}}</p>
+{{else if .InvalidJSON}}<p class="notice">{{if .Chinese}}JSON 格式有误，已显示源码{{else}}Invalid JSON. Showing source.{{end}}</p>{{end}}
+{{if .Partial}}<p class="notice">{{if .Chinese}}仅展示部分内容{{else}}Showing a partial preview{{end}}</p>{{end}}
+{{if .Rendered}}<div class="formatted {{.Kind}}">{{.Rendered}}</div>
+{{else if .Tree}}<div class="formatted tree">{{template "node" .Tree}}</div>
+{{else if .Rows}}<div class="formatted grid"><table>
+<thead><tr>{{range index .Rows 0}}<th scope="col">{{.}}</th>{{end}}</tr></thead>
+<tbody>{{range slice .Rows 1}}<tr>{{range .}}<td>{{.}}</td>{{end}}</tr>{{end}}</tbody>
+</table></div>{{end}}
+<pre class="source {{.Kind}}-source {{if eq .Kind "hex"}}hex{{else if eq .Kind "office"}}office{{end}}">{{.Content}}</pre>
+</article>
+{{end}}
+</main>
+</body>
+</html>
+{{define "key"}}{{if .Key}}<span class="key">{{.Key}}</span>: {{end}}{{end}}
+{{define "node"}}
+{{if .Children}}
+<details open><summary>{{template "key" .}}{{.Value}}<span class="collapsed"> … {{.Close}}{{if .Comma}},{{end}}</span></summary>
+<div class="branch">{{range .Children}}{{template "node" .}}{{end}}</div>
+<div class="end">{{.Close}}{{if .Comma}},{{end}}</div></details>
+{{else}}
+<div class="leaf">{{template "key" .}}<span class="{{.Kind}}">{{.Value}}{{.Close}}</span>{{if .Comma}},{{end}}</div>
+{{end}}
+{{end}}
