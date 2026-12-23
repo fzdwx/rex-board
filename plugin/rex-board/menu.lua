@@ -93,6 +93,8 @@ function menu.draw(s)
     local row, at = rows[i], top + (i - first) * step
     local active = m.index == i
     local bg = active and c.tint or c.paper
+    local label = row.label
+    if row.toggle then label = (row.checked and "✓ " or "○ ") .. label end
     s:fill(x + 2, at, w - 4, 1, bg)
     if row.subtitle then
       if step > 1 then
@@ -101,10 +103,10 @@ function menu.draw(s)
       end
       local side = (step == 1 and row.provider or row.role) or ""
       local sideW = rex.text.width(side)
-      s:write(x + 4, at, row.label, active and c.accent or c.ink, bg, true, w - 8 - sideW)
+      s:write(x + 4, at, label, active and c.accent or c.ink, bg, true, w - 8 - sideW)
       s:write(x + w - 3 - sideW, at, side, c.active, bg, true)
     else
-      s:write(x + 3, at, row.label, active and c.accent or c.ink, bg, active, w - 6)
+      s:write(x + 3, at, label, active and c.accent or c.ink, bg, active, w - 6)
     end
     if m.save then
       s:fill(x + 2, at + 1, w - 4, 1, c.input)

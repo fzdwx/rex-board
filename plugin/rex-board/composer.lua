@@ -34,27 +34,50 @@ function composer.recipient(block)
   local cache, t = block.cache, i18n.messages(block.state.locale)
   local field = draft(cache)
   if field.editing then return end
-  local function select(session)
-    field.recipient = session
+  field.recipients = field.recipients or {}
+  local function clear()
+    field.recipients = {}
     menu.close(block)
   end
-  local rows = {{label = t.justComment, run = function() select(nil) end}}
+  local rows = {{label = t.justComment, run = clear}}
+  local linked = 0
   for _, link in ipairs(cache.selected.task.links or {}) do
     local session = cache.sessions[link.session_id]
     if session and session.block_id then
+      linked = linked + 1
       local title = model.sessionTitle(cache, session, true) or session.provider_session_id
-      table.insert(rows, {
+      local row = {
         label = model.sessionName(cache, session) .. " · " .. title,
         subtitle = session.provider_session_id, role = t[link.role],
         provider = model.providerName(cache.runtimes[session.runtime_id]),
         search = title .. " " .. model.sessionName(cache, session) .. " " .. session.provider_session_id,
-        run = function() select(session) end,
-      })
+        toggle = true, checked = field.recipients[session.id] ~= nil,
+      }
+      row.run = function()
+        if row.checked then
+          field.recipients[session.id] = nil
+        else
+          field.recipients[session.id] = session
+        end
+        row.checked = not row.checked
+      end
+      table.insert(rows, row)
     end
   end
-  if #rows == 1 then cache.formError = "terminalMissing" return end
+  if linked == 0 then
+    cache.formError = "terminalMissing"
+    return
+  end
   rows[1].subtitle = t.justCommentHint
+  table.insert(rows, {label = t.doneRecipients, run = function() menu.close(block) end})
   menu.open(block, t.recipient, rows)
+end
+
+local function recipients(field)
+  local result = {}
+  for _, session in pairs(field and field.recipients or {}) do table.insert(result, session) end
+  table.sort(result, function(a, b) return a.id < b.id end)
+  return result
 end
 
 local function notify(cache, task, recipient, value, ref, locale)
@@ -63,7 +86,7 @@ local function notify(cache, task, recipient, value, ref, locale)
     or session.block_id ~= recipient.block_id then return false end
   local runtime = cache.runtimes[session.runtime_id]
   local t = i18n.messages(locale)
-  local message = string.format(t.promptComment, ref, task.title, task.id, value)
+  local message = string.format(t.promptComment, ref, task.title, task.id, value, task.id)
   return panes.message(session, runtime and runtime.provider, message)
 end
 
@@ -89,8 +112,13 @@ function composer.send(block)
   cache.showActivity = task.id
   model.refresh(block)
   panes.changed(block)
-  if field.recipient then
-    if notify(cache, task, field.recipient, value, ref, block.state.locale) then
+  local targets = recipients(field)
+  if #targets > 0 then
+    local delivered = 0
+    for _, recipient in ipairs(targets) do
+      if notify(cache, task, recipient, value, ref, block.state.locale) then delivered = delivered + 1 end
+    end
+    if delivered == #targets then
       cache.sent = task.id
       block:after(5, function(b) b.cache.sent = nil end)
     else
@@ -165,11 +193,10 @@ function composer.draw(s, x, bottom, w)
     top = top - 1
     s:button(x, top, w, 1, string.format(t.pendingFiles, #files, files[1].name), c.accent, c.tint, "f")
   end
-  if field and field.recipient then
+  local targets = recipients(field)
+  if #targets > 0 then
     top = top - 1
-    local session = field.recipient
-    local target = model.sessionName(cache, session) .. " · " .. session.provider_session_id:sub(1, 8)
-    s:button(x, top, w, 1, "@ " .. t.alsoSend .. "  " .. target, c.accent, c.tint, "recipient")
+    s:button(x, top, w, 1, "@ " .. string.format(t.alsoSend, #targets), c.accent, c.tint, "recipient")
   end
   return top
 end

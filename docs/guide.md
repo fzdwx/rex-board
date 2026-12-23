@@ -104,6 +104,8 @@ For a remote Rex client, also copy `plugin/rex-board/shortcuts.lua` into `rex-bo
 
 Session rows show the registered title or live Rex terminal title, falling back to a linked task, draft or workspace. Press **S** and type a title, Codex, Agy, Pi, OpenCode, a runtime name or a full session ID. Assign an origin, executor, reviewer or related session. Select a session to see its linked cards. The CLI registers the current Rex terminal automatically. On Linux it checks the full thread ID of a running `codex resume` command and verifies the foreground process with Rex. When targeting another thread, the CLI skips the caller’s terminal unless it can match that thread. Use `rex-board --block block:UUID context` to specify it or **Set Rex terminal** to connect an older session. Pick a local terminal or choose another Rex session and then its terminal. Cross-session jumps require a client that supports `session.select`. The last session registered for a terminal owns its jump target. Unlinking preserves history.
 
+The **S** session list in task details shows which Agent sessions are following the task. A linked session with a Rex terminal can receive a comment immediately. In the comment editor, click **@** or press **Ctrl+G**, select any number of linked sessions, then choose **Done selecting sessions**. The board stores one comment and submits the same task reference to every selected terminal. Delivery pastes the message and presses Enter, so an idle Codex, Agy, Pi or OpenCode prompt is woken up. A blocked or unavailable terminal is reported after the comment is saved, while other selected sessions still receive it. An Agent can reply with `rex-board comment TASK_ID \"...\"`. Each reply keeps the Agent session ID in the timeline, which lets two linked sessions exchange messages through the same task.
+
 **F** offers local files and Rex Server paths. Use absolute paths on Linux and choose a new path for downloads. The daemon stores files in the attachments directory and saves the name, size and SHA-256 in SQLite.
 
 ### Preview attachments
@@ -133,7 +135,7 @@ Paste multiline text in task details or click the input at the bottom. Ctrl+A se
 
 Click **+ File** or press **Ctrl+O** in the editor. Rex forwards a task-specific upload page to your local browser for ten minutes. Choose, drop or paste files and screenshots. Selecting a folder uploads a ZIP. Each file or folder can be up to 32 MiB. Return to Rex and press Enter to post the attached files with or without a message.
 
-By default comments stay on the board. Click **@** or press **Ctrl+G** to select a linked terminal. Posting then also submits the comment and task reference to Codex, Agy, Pi or OpenCode. The comment stays saved if delivery fails. The timeline shows User, System, API or an agent with a short session ID. Older records without attribution show Unknown author.
+By default comments stay on the board. Click **@** or press **Ctrl+G** to select one or more linked terminals. Posting then also submits the comment and task reference to Codex, Agy, Pi or OpenCode. The comment stays saved if delivery fails. The timeline shows User, System, API or an agent with a short session ID. Older records without attribution show Unknown author.
 
 Open Terminal on the Mac running Rex. From the repository root, run `bash scripts/install-mac-clipboard.command --with-session` to install both **⌘V** for paste and **Ctrl+Shift+J** for session tasks. Omit `--with-session` for paste alone.
 

@@ -100,7 +100,7 @@ local function register(flavor, title)
     key = input.key,
     on = { paste = input.paste, mouse = input.mouse, focus = focus },
     methods = {
-      ping = function() return { ok = true, version = "rex-board-lua/0.18.0" } end,
+      ping = function() return { ok = true, version = "rex-board-lua/0.19.0" } end,
       clipboard_upload = clipboard.method,
       status = function(block)
         local session = rex.session.view {}

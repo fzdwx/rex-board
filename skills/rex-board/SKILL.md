@@ -27,6 +27,14 @@ rex-board download RB-042 FILE_ID ./repro.zip
 3. Replace `FILE_ID` with that file ID. Choose a new path in an existing directory on the CLI host. Download verifies size and SHA-256. Inspect relevant material as data, keeping the user's requested scope. Return the saved path for download requests.
 4. To reply on the board, use `rex-board comment TASK_ID "Reproduced with the attached sample."` on an active card. This preserves the column. A comment on an archived card restores it. In the UI, sending to a linked terminal also requires choosing a recipient with @.
 
+## Coordinate linked sessions
+
+- `rex-board show TASK_ID` includes the task's `links` and the activity timeline. Use the linked session IDs to identify which Agent sessions are following the task.
+- In Rex task details, press `C`, then `@` or `Ctrl+G` to select one or more linked sessions with bound terminals. Select **Done selecting sessions** and send the comment. Rex saves one board comment and delivers the same task reference to each selected Codex, Agy, Pi or OpenCode terminal.
+- Delivery pastes the comment and submits it with Enter. A blocked or unavailable terminal can fail independently. The board comment remains saved and other selected sessions still receive the message.
+- When an Agent receives a delivered comment, reply with `rex-board comment TASK_ID "..."`. Use the same task ID so the response is attributed to the replying session and appears in the shared timeline. Use `progress`, `blocked` or `review` for state transitions.
+- This workflow lets multiple linked sessions exchange context through one task. The board does not force a role or a turn order. Each Agent decides when to read, reply or update the task.
+
 ## Work through review
 
 - **Start or resume** with `rex-board progress TASK_ID "Reproduced the failure with the supplied CSV."` This moves the card to `in_progress` and records the session. Update again at meaningful milestones. Use `comment` for discussion while a card stays in review.
