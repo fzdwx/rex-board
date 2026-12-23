@@ -10,7 +10,7 @@ Send JSON with `Content-Type: application/json`. A session can submit multiple t
 
 | POST endpoint | Request and result |
 | --- | --- |
-| `/api/tracking/context` | Send `provider` (`codex` or `agy`) and `provider_session_id`. Optionally specify `runtime_id`, `host` and `workspace`. Use the returned `session_id` in subsequent requests. |
+| `/api/tracking/context` | Send `provider` (`codex`, `agy`, `pi` or `opencode`) and `provider_session_id`. Optionally specify `runtime_id`, `host` and `workspace`. Use the returned `session_id` in subsequent requests. |
 | `/api/tracking/intake` | Send `session_id`, `request_id`, `title` and an optional `description`. Add `"draft": true` to submit a draft. Retry with the same request key and content within the same session to retrieve the original record. |
 | `/api/tracking/drafts/{id}` | Set `state` to `created` to create the task or `discarded` to dismiss the draft. |
 | `/api/tasks/{taskID}/updates` | Send `session_id`, `state` (`in_progress`, `blocked` or `in_review`) and `message`. Include a result for review. Legacy `review` input maps to `in_review`. |
@@ -62,7 +62,7 @@ curl -fsS "$base/api/tasks/$task_id/actions" -H 'Content-Type: application/json'
 
 ## Register a runtime
 
-Use a stable ID to update the same runtime across restarts. Set `workspace` to an existing directory on the service host. For Agy, change the ID, name, `provider` and `executable` to match that runtime.
+Use a stable ID to update the same runtime across restarts. Set `workspace` to an existing directory on the service host. For Agy, Pi or OpenCode, change the ID, name, `provider` and `executable` to match that runtime.
 
 ```bash
 curl -X POST http://127.0.0.1:4318/api/runtimes \
@@ -102,7 +102,7 @@ curl -X POST "http://127.0.0.1:4318/api/tasks/$task_id/runs" \
   }'
 ```
 
-The service starts `codex exec --json` or `agy -p PROMPT --output-format json` and records output as run events. Replace `RUN_ID` with the returned run ID.
+The service records output from `codex exec --json`, `agy -p PROMPT --output-format json`, `pi --mode json -p` or `opencode run --standalone --format json`. OpenCode needs a version supporting `--standalone` so shell tools inherit the current run’s environment. Replace `RUN_ID` with the returned run ID.
 
 ```bash
 curl http://127.0.0.1:4318/api/runs/RUN_ID
@@ -117,7 +117,7 @@ When the CLI returns a provider session ID, the service creates or updates the c
 curl 'http://127.0.0.1:4318/api/sessions?runtime_id=runtime:codex:mac-mini'
 ```
 
-Use the session record’s internal `id` as `session_id` when starting another run. The `provider_session_id` holds the Codex thread ID or Agy conversation ID. The service passes it to `codex exec resume PROVIDER_SESSION_ID --json` or `agy --conversation PROVIDER_SESSION_ID -p PROMPT --output-format json`.
+Use the session record’s internal `id` as `session_id` when starting another run. Pi and OpenCode resume with `--session PROVIDER_SESSION_ID` in the runtime workspace. For Codex and Agy, `provider_session_id` holds the thread or conversation ID. The service passes it to `codex exec resume PROVIDER_SESSION_ID --json` or `agy --conversation PROVIDER_SESSION_ID -p PROMPT --output-format json`.
 
 ```bash
 curl -X POST "http://127.0.0.1:4318/api/tasks/$task_id/runs" \

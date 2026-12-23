@@ -73,7 +73,7 @@ func (s *Server) trackingContext(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	if (input.Provider != domain.RuntimeProviderCodex && input.Provider != domain.RuntimeProviderAgy) || strings.TrimSpace(input.Thread) == "" {
+	if !input.Provider.Valid() || strings.TrimSpace(input.Thread) == "" {
 		trackingResponse(w, nil, storage.ErrInput)
 		return
 	}

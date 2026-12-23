@@ -23,6 +23,7 @@ type ExecutionRequest struct {
 type ExecutionResult struct {
 	ProviderSessionID string
 	ResultText        string
+	streamError       string
 }
 
 type Event struct {
@@ -109,6 +110,9 @@ func (Runner) ExecuteWithEvents(ctx context.Context, request ExecutionRequest, o
 		}
 		return result, fmt.Errorf("agent execution failed: %s", message)
 	}
+	if result.streamError != "" {
+		return result, fmt.Errorf("agent execution failed: %s", result.streamError)
+	}
 	if result.ResultText == "" {
 		result.ResultText = strings.TrimSpace(stderr.String())
 	}
@@ -131,9 +135,23 @@ func mergeEvent(result ExecutionResult, provider domain.RuntimeProvider, line st
 		eventResult.Type = "json"
 	}
 
+	switch provider {
+	case domain.RuntimeProviderPi:
+		piEvent(&result, &eventResult, event)
+	case domain.RuntimeProviderOpenCode:
+		openCodeEvent(&result, &eventResult, event)
+	default:
+		mergeCodexAgyEvent(&result, &eventResult, provider, event)
+	}
+	if eventResult.ProviderSessionID != "" {
+		result.ProviderSessionID = eventResult.ProviderSessionID
+	}
+	return result, eventResult
+}
+
+func mergeCodexAgyEvent(result *ExecutionResult, eventResult *Event, provider domain.RuntimeProvider, event map[string]any) {
 	for _, key := range []string{"thread_id", "conversation_id", "session_id"} {
 		if value, ok := event[key].(string); ok && value != "" {
-			result.ProviderSessionID = value
 			eventResult.ProviderSessionID = value
 			break
 		}
@@ -157,5 +175,4 @@ func mergeEvent(result ExecutionResult, provider domain.RuntimeProvider, line st
 			eventResult.Text = text
 		}
 	}
-	return result, eventResult
 }

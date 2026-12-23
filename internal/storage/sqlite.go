@@ -75,6 +75,9 @@ func (store *Store) Migrate(ctx context.Context) error {
 	if _, err = tx.ExecContext(ctx, schema); err != nil {
 		return fmt.Errorf("migrate sqlite database: %w", err)
 	}
+	if err := migrateRuntimeProviders(ctx, tx); err != nil {
+		return fmt.Errorf("migrate runtime providers: %w", err)
+	}
 	for _, table := range []string{"tasks", "proposals"} {
 		var present bool
 		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pragma_table_info(?) WHERE name='project')`, table).Scan(&present); err != nil {
@@ -623,10 +626,30 @@ func newID(prefix string) string {
 	return prefix + "_" + hex.EncodeToString(bytes)
 }
 
+// Replace only the checked column. Sessions and runs have RESTRICT references
+// to agent_runtimes, so dropping and recreating that table would break upgrades.
+func migrateRuntimeProviders(ctx context.Context, tx *sql.Tx) error {
+	var current bool
+	if err := tx.QueryRowContext(ctx, `SELECT instr(sql,'''opencode''')>0 FROM sqlite_master WHERE name='agent_runtimes'`).Scan(&current); err != nil {
+		return err
+	}
+	if current {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `
+		ALTER TABLE agent_runtimes RENAME COLUMN provider TO previous_provider;
+		ALTER TABLE agent_runtimes ADD COLUMN `+providerColumn+`;
+		UPDATE agent_runtimes SET provider=previous_provider;
+		ALTER TABLE agent_runtimes DROP COLUMN previous_provider;`)
+	return err
+}
+
+const providerColumn = `provider TEXT NOT NULL DEFAULT 'codex' CHECK (provider IN ('codex', 'agy', 'pi', 'opencode'))`
+
 const schema = `
 CREATE TABLE IF NOT EXISTS agent_runtimes (
     id TEXT PRIMARY KEY,
-    provider TEXT NOT NULL CHECK (provider IN ('codex', 'agy')),
+    ` + providerColumn + `,
     name TEXT NOT NULL,
     executable TEXT NOT NULL,
     version TEXT NOT NULL DEFAULT '',

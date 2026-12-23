@@ -2,7 +2,7 @@
 
 [English](README.md) · [使用指南](docs/guide.zh-CN.md) · [HTTP API](docs/api.zh-CN.md) · [路线图](ROADMAP.zh-CN.md)
 
-Rex Board 是运行在 Rex 里的 SQLite 任务看板。你可以按项目筛选任务，跟踪子任务和阻塞关系，在卡片与关联的 Codex 或 Agy 会话之间跳转。界面自动跟随 Rex 主题。
+Rex Board 是运行在 Rex 里的 SQLite 任务看板。你可以按项目筛选任务，跟踪子任务和阻塞关系，在卡片与关联的 Codex、Agy、Pi 或 OpenCode 会话之间跳转。界面自动跟随 Rex 主题。
 
 ## 快速开始
 
@@ -52,7 +52,7 @@ rex do -e 'return rex.session.new_window{
 
 ## 接入 Agent
 
-在运行 Agent 的机器上，从仓库根目录执行 `go install ./cmd/rex-board`，将安装目录加入 `PATH`。在 Codex 或 Agy 会话中运行 `rex-board context` 登记当前终端。连接远程看板时，用 `REX_BOARD_URL` 指定服务地址。
+在运行 Agent 的机器上，从仓库根目录执行 `go install ./cmd/rex-board`，将安装目录加入 `PATH`。在 Codex、Agy、Pi 或 OpenCode 会话中运行 `rex-board context` 登记当前终端。连接远程看板时，用 `REX_BOARD_URL` 指定服务地址。
 
 Agent 命令、会话侧栏、Mac 剪贴板、附件和升级步骤见[使用指南](docs/guide.zh-CN.md)。
 

@@ -96,13 +96,13 @@ rex capture -b BLOCK_ID --trim
 
 ### 在 Agent 终端查看任务
 
-在已登记的 Codex 或 Agy 终端按 **Ctrl+Shift+J**，或在该终端执行 `rex do -b "$REX_BLOCK" rex_board_session_tasks`。也可以在看板或详情按 **Q**，有多个关联会话时先选择。初次使用时可让 Agent 执行 `rex-board context` 登记终端，或在看板按 **S** 手动绑定。
+在已登记的 Codex、Agy、Pi 或 OpenCode 终端按 **Ctrl+Shift+J**，或在该终端执行 `rex do -b "$REX_BLOCK" rex_board_session_tasks`。也可以在看板或详情按 **Q**，有多个关联会话时先选择。初次使用时可让 Agent 执行 `rex-board context` 登记终端，或在看板按 **S** 手动绑定。
 
 右侧的 `com.fzdwx.rex-board.session` Block 通过 `terminal_id` 跟随终端当前绑定的 Agent 会话，按最近更新显示各看板中关联的未归档任务。再次打开会复用当前窗口内同一终端、同一服务的侧栏。按 **/** 搜索，单击任务或按 **Enter** 查看详情，按 **C** 评论，按 **F** 查看附件。**Esc** 退出输入或返回列表，**J** 跳回终端。解除关联或归档后任务会从侧栏移除。
 
 远程使用 Rex 时，在客户端也将 `plugin/rex-board/shortcuts.lua` 复制到本地 Rex 配置目录下的 `rex-board/`，在本地 `init.lua` 加入一次 `require("rex-board.shortcuts").register()`，检查并重载配置即可启用终端快捷键。自定义服务地址或语言可写成 `require("rex-board.shortcuts").register({api_url = "http://127.0.0.1:4318", locale = "zh-CN"})`。地址由运行 Block 的服务器访问。
 
-会话列表优先显示登记标题或关联的 Rex 终端标题，缺少标题时使用关联任务、草稿或工作目录。按 **S** 可搜索标题、Codex、Agy、Runtime 名称或完整会话 ID。可以给当前任务关联来源、执行、验收或相关会话。选中会话即可查看关联任务。CLI 自动登记当前终端。在 Linux 上，CLI 会匹配正在运行的 `codex resume` 的完整线程 ID，并通过 Rex 核对前台进程。指定其他线程时，只有确认匹配后才会自动登记终端。也可以用 `rex-board --block block:UUID context` 显式指定。旧会话可在菜单里选「指定 Rex 终端」。可选择当前 Rex 会话的终端，也可先选其他 Rex 会话再选终端。跨会话跳转需要当前客户端支持 `session.select`。同一个终端最后一次登记的会话拥有跳转目标。解除任务关联后，历史记录仍可查看。
+会话列表优先显示登记标题或关联的 Rex 终端标题，缺少标题时使用关联任务、草稿或工作目录。按 **S** 可搜索标题、Codex、Agy、Pi、OpenCode、Runtime 名称或完整会话 ID。可以给当前任务关联来源、执行、验收或相关会话。选中会话即可查看关联任务。CLI 自动登记当前终端。在 Linux 上，CLI 会匹配正在运行的 `codex resume` 的完整线程 ID，并通过 Rex 核对前台进程。指定其他线程时，只有确认匹配后才会自动登记终端。也可以用 `rex-board --block block:UUID context` 显式指定。旧会话可在菜单里选「指定 Rex 终端」。可选择当前 Rex 会话的终端，也可先选其他 Rex 会话再选终端。跨会话跳转需要当前客户端支持 `session.select`。同一个终端最后一次登记的会话拥有跳转目标。解除任务关联后，历史记录仍可查看。
 
 **F** 可选择本机文件或指定服务器路径。Linux 服务器路径使用绝对路径，下载时填写新的文件路径。附件保存在服务端附件目录，SQLite 保存文件名、大小和 SHA-256。
 
@@ -133,7 +133,7 @@ rex capture -b BLOCK_ID --trim
 
 点击 **＋ 附件** 或在输入框按 **Ctrl+O**。Rex 通过端口转发在本机浏览器打开仅对应此任务的上传窗口，有效期 10 分钟。可以选择、拖入或粘贴文件及截图，选择目录会上传 ZIP。每个文件或目录上限 32 MiB。上传完成后回到 Rex，按 Enter 将已附加的文件与评论一起发布，也可以只发附件。
 
-评论默认保存在看板。点 **@** 或在输入框按 **Ctrl+G** 选择一个已绑定的会话，发送时会同时向当前 Codex 或 Agy 终端提交评论和任务编号。提交失败时保留评论并提示。时间线显示用户、系统、API 或 Agent 及会话短 ID，旧记录缺少作者时显示「作者未知」。
+评论默认保存在看板。点 **@** 或在输入框按 **Ctrl+G** 选择一个已绑定的会话，发送时会同时向当前 Codex、Agy、Pi 或 OpenCode 终端提交评论和任务编号。提交失败时保留评论并提示。时间线显示用户、系统、API 或 Agent 及会话短 ID，旧记录缺少作者时显示「作者未知」。
 
 在运行 Rex 的 Mac 上打开「终端」，从仓库根目录执行 `bash scripts/install-mac-clipboard.command --with-session`，同时安装 **⌘V** 粘贴和 **Ctrl+Shift+J** 会话任务。只安装粘贴功能时省略 `--with-session`。
 
@@ -153,7 +153,7 @@ go build -o ~/.local/bin/rex-board ./cmd/rex-board
 cp -R skills/rex-board ~/.agents/skills/
 ```
 
-Agent 自行决定何时提交任务和更新。CLI 读取 `CODEX_THREAD_ID` 或 `ANTIGRAVITY_CONVERSATION_ID`，也可以用 `rex-board --provider codex --thread THREAD_ID context` 显式指定会话。默认按主机和 Provider 注册本地 Runtime，`--runtime ID` 可指定已有 Runtime。
+Agent 自行决定何时提交任务和更新。请让 Agent 在它的 Shell 工具里执行 `rex-board context`。CLI 会识别 Codex（`CODEX_THREAD_ID`）、Agy（`ANTIGRAVITY_CONVERSATION_ID`）、Pi（`PI_SESSION_ID`）和 OpenCode（`OPENCODE_SESSION_ID`）。多个会话 ID 共存时使用匹配的 `AI_AGENT`，有歧义时提示指定 `--provider`。也可以用 `rex-board --provider codex --thread THREAD_ID context` 显式指定会话。默认按主机和 Provider 注册本地 Runtime，`--runtime ID` 可指定已有 Runtime。
 
 | 操作 | CLI |
 | --- | --- |

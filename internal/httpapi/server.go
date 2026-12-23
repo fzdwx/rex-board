@@ -63,8 +63,8 @@ func (server *Server) createRuntime(response http.ResponseWriter, request *http.
 	if !decodeJSON(response, request, &input) {
 		return
 	}
-	if input.Provider != domain.RuntimeProviderCodex && input.Provider != domain.RuntimeProviderAgy {
-		writeError(response, http.StatusBadRequest, "provider must be codex or agy")
+	if !input.Provider.Valid() {
+		writeError(response, http.StatusBadRequest, "provider must be codex, agy, pi or opencode")
 		return
 	}
 	runtime, err := server.Store.RegisterRuntime(request.Context(), domain.AgentRuntime{

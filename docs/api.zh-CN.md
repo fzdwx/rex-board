@@ -10,7 +10,7 @@ Agent 可以直接向 `rex-boardd` 发送请求。下面的示例使用默认服
 
 | POST 接口 | 请求与结果 |
 | --- | --- |
-| `/api/tracking/context` | 传入 `provider`（`codex` 或 `agy`）和 `provider_session_id`，可选传入 `runtime_id`、`host`、`workspace`。后续请求使用返回的 `session_id`。 |
+| `/api/tracking/context` | 传入 `provider`（`codex`、`agy`、`pi` 或 `opencode`）和 `provider_session_id`，可选传入 `runtime_id`、`host`、`workspace`。后续请求使用返回的 `session_id`。 |
 | `/api/tracking/intake` | 传入 `session_id`、`request_id`、`title` 和可选的 `description`。提交草稿时额外传入 `"draft": true`。同一会话内使用相同请求键和内容重试可取回原记录。 |
 | `/api/tracking/drafts/{id}` | 将 `state` 设为 `created` 确认建卡，或设为 `discarded` 放弃草稿。 |
 | `/api/tasks/{taskID}/updates` | 传入 `session_id`、`state`（`in_progress`、`blocked` 或 `in_review`）和 `message`。提交验收需附上结果。旧输入 `review` 会转成 `in_review`。 |
@@ -62,7 +62,7 @@ curl -fsS "$base/api/tasks/$task_id/actions" -H 'Content-Type: application/json'
 
 ## 注册运行环境
 
-使用稳定的 ID 可以在重启后更新同一条 Runtime 记录。`workspace` 填写服务端机器上已有的目录。注册 Agy 时，按实际环境修改 ID 和名称，将 `provider` 和 `executable` 改为 `agy`。
+使用稳定的 ID 可以在重启后更新同一条 Runtime 记录。`workspace` 填写服务端机器上已有的目录。注册其他运行环境时，按实际环境修改 ID 和名称，`provider` 可选 `agy`、`pi` 或 `opencode`，`executable` 填相应的命令或绝对路径。
 
 ```bash
 curl -X POST http://127.0.0.1:4318/api/runtimes \
@@ -102,7 +102,7 @@ curl -X POST "http://127.0.0.1:4318/api/tasks/$task_id/runs" \
   }'
 ```
 
-服务会调用 `codex exec --json` 或 `agy -p PROMPT --output-format json`，将输出逐条保存为执行事件。用返回的执行 ID 替换 `RUN_ID`。
+服务会调用 `codex exec --json`、`agy -p PROMPT --output-format json`、`pi --mode json -p` 或 `opencode run --standalone --format json`，将输出逐条保存为执行事件。看板启动 OpenCode 时需要支持 `--standalone` 的版本，让 Shell 工具继承本次执行的环境。用返回的执行 ID 替换 `RUN_ID`。
 
 ```bash
 curl http://127.0.0.1:4318/api/runs/RUN_ID
@@ -117,7 +117,7 @@ CLI 返回 Provider 会话 ID 后，服务会创建或更新对应的 Runtime �
 curl 'http://127.0.0.1:4318/api/sessions?runtime_id=runtime:codex:mac-mini'
 ```
 
-下次执行时，将会话记录的内部 `id` 填入 `session_id`。`provider_session_id` 保存 Codex thread ID 或 Agy conversation ID，服务将它传给 `codex exec resume PROVIDER_SESSION_ID --json` 或 `agy --conversation PROVIDER_SESSION_ID -p PROMPT --output-format json`。
+下次执行时，将会话记录的内部 `id` 填入 `session_id`。Pi 和 OpenCode 使用 `--session PROVIDER_SESSION_ID` 在运行环境的工作目录中恢复会话。对于 Codex 和 Agy，`provider_session_id` 保存 thread ID 或 conversation ID，服务将它传给 `codex exec resume PROVIDER_SESSION_ID --json` 或 `agy --conversation PROVIDER_SESSION_ID -p PROMPT --output-format json`。
 
 ```bash
 curl -X POST "http://127.0.0.1:4318/api/tasks/$task_id/runs" \

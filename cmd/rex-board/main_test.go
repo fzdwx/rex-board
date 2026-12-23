@@ -22,7 +22,7 @@ func TestAgentTracking(t *testing.T) {
 	server := httptest.NewServer((&httpapi.Server{Store: store}).Handler())
 	defer server.Close()
 	t.Setenv("REX_BOARD_URL", server.URL)
-	for _, key := range []string{"REX_BOARD_RUNTIME_ID", "REX_BOARD_TASK_ID", "REX_BOARD_PROVIDER", "REX_BOARD_RUN_ID", "ANTIGRAVITY_CONVERSATION_ID"} {
+	for _, key := range []string{"REX_BOARD_RUNTIME_ID", "REX_BOARD_TASK_ID", "REX_BOARD_PROVIDER", "REX_BOARD_RUN_ID", "ANTIGRAVITY_CONVERSATION_ID", "AI_AGENT", "PI_SESSION_ID", "OPENCODE_SESSION_ID"} {
 		t.Setenv(key, "")
 	}
 	t.Setenv("CODEX_THREAD_ID", "thread-1")
@@ -185,5 +185,55 @@ func TestAgentTracking(t *testing.T) {
 	files, err := os.ReadDir(filepath.Join(storeDir, "board.sqlite.attachments"))
 	if err != nil || len(files) != 2 {
 		t.Fatalf("files after retries: %v %v", files, err)
+	}
+}
+
+func TestAgentSessionDetection(t *testing.T) {
+	store, err := storage.Open(filepath.Join(t.TempDir(), "board.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	server := httptest.NewServer((&httpapi.Server{Store: store}).Handler())
+	defer server.Close()
+	t.Setenv("REX_BOARD_URL", server.URL)
+	for _, key := range []string{"REX_BOARD_PROVIDER", "REX_BOARD_RUN_ID", "REX_BOARD_RUNTIME_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID", "AI_AGENT", "OPENCODE_SESSION_ID", "PI_SESSION_ID"} {
+		t.Setenv(key, "")
+	}
+	context := func(want domain.RuntimeProvider, args ...string) string {
+		t.Helper()
+		value, err := run(append(args, "context"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		session := value.(sessionContext)
+		runtime, err := store.GetRuntime(t.Context(), session.RuntimeID)
+		if err != nil || runtime.Provider != want {
+			t.Fatalf("got %v %v, want %s", runtime, err, want)
+		}
+		return session.SessionID
+	}
+	const pane = "block:01234567-1234-4567-8901-012345678912"
+	t.Setenv("REX_BLOCK", pane)
+	t.Setenv("PI_SESSION_ID", "shared")
+	pi := context("pi")
+	t.Setenv("PI_SESSION_ID", "")
+	t.Setenv("OPENCODE_SESSION_ID", "shared")
+	oc := context("opencode")
+	if pi == oc {
+		t.Fatal("provider session IDs collided")
+	}
+	t.Setenv("PI_SESSION_ID", "shared")
+	if _, err := run([]string{"context"}); err == nil {
+		t.Fatal("ambiguous provider accepted")
+	}
+	t.Setenv("AI_AGENT", "pi")
+	if context("pi") != pi || context("opencode", "--provider", "OpenCode") != oc {
+		t.Fatal("lost session on resume")
+	}
+	other := context("pi", "--provider", "pi", "--thread", "other")
+	session, err := store.GetSession(t.Context(), other)
+	if err != nil || session.BlockID != "" {
+		t.Fatalf("unrelated thread inherited pane: %v %v", session, err)
 	}
 }

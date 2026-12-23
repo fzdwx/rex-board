@@ -9,9 +9,23 @@ import (
 type RuntimeProvider string
 
 const (
-	RuntimeProviderCodex RuntimeProvider = "codex"
-	RuntimeProviderAgy   RuntimeProvider = "agy"
+	RuntimeProviderCodex    RuntimeProvider = "codex"
+	RuntimeProviderAgy      RuntimeProvider = "agy"
+	RuntimeProviderPi       RuntimeProvider = "pi"
+	RuntimeProviderOpenCode RuntimeProvider = "opencode"
 )
+
+var SessionEnv = map[RuntimeProvider]string{
+	RuntimeProviderCodex:    "CODEX_THREAD_ID",
+	RuntimeProviderAgy:      "ANTIGRAVITY_CONVERSATION_ID",
+	RuntimeProviderPi:       "PI_SESSION_ID",
+	RuntimeProviderOpenCode: "OPENCODE_SESSION_ID",
+}
+
+func (p RuntimeProvider) Valid() bool {
+	_, ok := SessionEnv[p]
+	return ok
+}
 
 type RuntimeStatus string
 

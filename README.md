@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md) · [User guide](docs/guide.md) · [HTTP API](docs/api.md) · [Roadmap](ROADMAP.md)
 
-Rex Board is a SQLite-backed task board inside Rex. Group tasks by project, track subtasks and blockers, and jump between cards and linked Codex or Agy sessions. The board follows your Rex theme.
+Rex Board is a SQLite-backed task board inside Rex. Group tasks by project, track subtasks and blockers, and jump between cards and linked Codex, Agy, Pi or OpenCode sessions. The board follows your Rex theme.
 
 ## Quick start
 
@@ -52,7 +52,7 @@ Press **N** to create a task, **Enter** to see details, **P** to filter projects
 
 ## Connect an agent
 
-On the agent host, run `go install ./cmd/rex-board` from the repository root. With the installed binary on your `PATH`, run `rex-board context` inside a Codex or Agy session to register its terminal. Set `REX_BOARD_URL` if the service runs elsewhere.
+On the agent host, run `go install ./cmd/rex-board` from the repository root. With the installed binary on your `PATH`, run `rex-board context` inside a Codex, Agy, Pi or OpenCode session to register its terminal. Set `REX_BOARD_URL` if the service runs elsewhere.
 
 See the [user guide](docs/guide.md) for the agent CLI, session sidebar, Mac clipboard, attachments, and upgrades.
 

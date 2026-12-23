@@ -96,13 +96,13 @@ Back up SQLite and the adjacent `<database path>.attachments/` directory. Start 
 
 ### View tasks from an agent terminal
 
-In a registered Codex or Agy terminal, press **Ctrl+Shift+J** or run `rex do -b "$REX_BLOCK" rex_board_session_tasks`. From the board or task details, press **Q** and choose a session if the task has several. Ask the agent to run `rex-board context` to register its terminal or use **S** to bind it manually.
+In a registered Codex, Agy, Pi or OpenCode terminal, press **Ctrl+Shift+J** or run `rex do -b "$REX_BLOCK" rex_board_session_tasks`. From the board or task details, press **Q** and choose a session if the task has several. Ask the agent to run `rex-board context` to register its terminal or use **S** to bind it manually.
 
 The `com.fzdwx.rex-board.session` block follows the agent session bound to its `terminal_id`. It lists active and completed tasks across boards, most recently updated first. Archived and unlinked tasks disappear on refresh. Opening the pane again reuses it for the same terminal and API in the same window. Press **/** to search. Click a task or press **Enter** for details, **C** to comment and **F** for files. **Esc** leaves the editor or returns to the list. **J** focuses the terminal.
 
 For a remote Rex client, also copy `plugin/rex-board/shortcuts.lua` into `rex-board/` under the client’s Rex configuration directory. Add `require("rex-board.shortcuts").register()` once to its local `init.lua`, check and reload the configuration to enable the terminal shortcut. To customize the service or language, use `require("rex-board.shortcuts").register({api_url = "http://127.0.0.1:4318", locale = "en"})`. The block accesses this URL from the server.
 
-Session rows show the registered title or live Rex terminal title, falling back to a linked task, draft or workspace. Press **S** and type a title, Codex, Agy, a runtime name or a full session ID. Assign an origin, executor, reviewer or related session. Select a session to see its linked cards. The CLI registers the current Rex terminal automatically. On Linux it checks the full thread ID of a running `codex resume` command and verifies the foreground process with Rex. When targeting another thread, the CLI skips the caller’s terminal unless it can match that thread. Use `rex-board --block block:UUID context` to specify it or **Set Rex terminal** to connect an older session. Pick a local terminal or choose another Rex session and then its terminal. Cross-session jumps require a client that supports `session.select`. The last session registered for a terminal owns its jump target. Unlinking preserves history.
+Session rows show the registered title or live Rex terminal title, falling back to a linked task, draft or workspace. Press **S** and type a title, Codex, Agy, Pi, OpenCode, a runtime name or a full session ID. Assign an origin, executor, reviewer or related session. Select a session to see its linked cards. The CLI registers the current Rex terminal automatically. On Linux it checks the full thread ID of a running `codex resume` command and verifies the foreground process with Rex. When targeting another thread, the CLI skips the caller’s terminal unless it can match that thread. Use `rex-board --block block:UUID context` to specify it or **Set Rex terminal** to connect an older session. Pick a local terminal or choose another Rex session and then its terminal. Cross-session jumps require a client that supports `session.select`. The last session registered for a terminal owns its jump target. Unlinking preserves history.
 
 **F** offers local files and Rex Server paths. Use absolute paths on Linux and choose a new path for downloads. The daemon stores files in the attachments directory and saves the name, size and SHA-256 in SQLite.
 
@@ -133,7 +133,7 @@ Paste multiline text in task details or click the input at the bottom. Ctrl+A se
 
 Click **+ File** or press **Ctrl+O** in the editor. Rex forwards a task-specific upload page to your local browser for ten minutes. Choose, drop or paste files and screenshots. Selecting a folder uploads a ZIP. Each file or folder can be up to 32 MiB. Return to Rex and press Enter to post the attached files with or without a message.
 
-By default comments stay on the board. Click **@** or press **Ctrl+G** to select a linked terminal. Posting then also submits the comment and task reference to Codex or Agy. The comment stays saved if delivery fails. The timeline shows User, System, API or an agent with a short session ID. Older records without attribution show Unknown author.
+By default comments stay on the board. Click **@** or press **Ctrl+G** to select a linked terminal. Posting then also submits the comment and task reference to Codex, Agy, Pi or OpenCode. The comment stays saved if delivery fails. The timeline shows User, System, API or an agent with a short session ID. Older records without attribution show Unknown author.
 
 Open Terminal on the Mac running Rex. From the repository root, run `bash scripts/install-mac-clipboard.command --with-session` to install both **⌘V** for paste and **Ctrl+Shift+J** for session tasks. Omit `--with-session` for paste alone.
 
@@ -153,7 +153,7 @@ go build -o ~/.local/bin/rex-board ./cmd/rex-board
 cp -R skills/rex-board ~/.agents/skills/
 ```
 
-The agent chooses when to submit work. The CLI reads `CODEX_THREAD_ID` or `ANTIGRAVITY_CONVERSATION_ID`. To specify a session explicitly, run `rex-board --provider codex --thread THREAD_ID context`. The CLI registers a runtime per host and provider by default. Use `--runtime ID` to select an existing one.
+The agent chooses when to submit work. The CLI detects Codex (`CODEX_THREAD_ID`), Agy (`ANTIGRAVITY_CONVERSATION_ID`), Pi (`PI_SESSION_ID`) and OpenCode (`OPENCODE_SESSION_ID`). Ask the agent to run `rex-board context` through its shell tool. If several IDs are present, the CLI uses a matching `AI_AGENT` or asks for `--provider`. To specify a session explicitly, run `rex-board --provider codex --thread THREAD_ID context`. The CLI registers a runtime per host and provider by default. Use `--runtime ID` to select an existing one.
 
 | Action | Command |
 | --- | --- |

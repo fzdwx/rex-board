@@ -16,7 +16,7 @@ import (
 	"github.com/fzdwx/rex-board/internal/domain"
 )
 
-const usage = `rex-board [--provider codex|agy] [--runtime ID] [--thread ID] [--project NAME] COMMAND
+const usage = `rex-board [--provider codex|agy|pi|opencode] [--runtime ID] [--thread ID] [--project NAME] COMMAND
   context                         show runtime and session IDs, --block block:UUID to register a Rex pane
   list                            show tasks and drafts for this session
   project TASK_ID NAME            set project, use "" to clear
@@ -120,6 +120,39 @@ func (c client) list(id string, project *string) (any, error) {
 		}
 	}
 	return items, nil
+}
+
+// A nested agent may inherit a parent session ID. Prefer an explicit provider,
+// then a matching shell marker, then a single unambiguous session variable.
+func detectProvider(selected string) (string, string, error) {
+	provider := domain.RuntimeProvider(strings.ToLower(strings.TrimSpace(selected)))
+	if provider != "" {
+		if !provider.Valid() {
+			return "", "", fmt.Errorf("unsupported runtime provider %q", provider)
+		}
+		return string(provider), strings.TrimSpace(os.Getenv(domain.SessionEnv[provider])), nil
+	}
+	marker := os.Getenv("AI_AGENT")
+	var thread string
+	var count int
+	for name, key := range domain.SessionEnv {
+		id := strings.TrimSpace(os.Getenv(key))
+		if id == "" {
+			continue
+		}
+		if string(name) == marker {
+			return marker, id, nil
+		}
+		provider, thread = name, id
+		count++
+	}
+	if count > 1 {
+		return "", "", errors.New("multiple agent session IDs are set, specify --provider")
+	}
+	if count == 0 {
+		return "", "", errors.New("missing session, specify --provider and --thread")
+	}
+	return string(provider), thread, nil
 }
 
 func run(args []string) (any, error) {
@@ -239,22 +272,14 @@ func run(args []string) (any, error) {
 	default:
 		return nil, errors.New(usage)
 	}
-	threads := map[string]string{"codex": os.Getenv("CODEX_THREAD_ID"), "agy": os.Getenv("ANTIGRAVITY_CONVERSATION_ID")}
-	if *provider == "" {
-		for name, id := range threads {
-			if id == "" {
-				continue
-			}
-			if *provider != "" {
-				return nil, errors.New("both session IDs are set, specify --provider")
-			}
-			*provider = name
-		}
+	providerID, currentThread, err := detectProvider(*provider)
+	if err != nil {
+		return nil, err
 	}
 	if *thread == "" {
-		*thread = threads[*provider]
+		*thread = currentThread
 	}
-	if *thread == "" || (*provider != "codex" && *provider != "agy") {
+	if strings.TrimSpace(*thread) == "" {
 		return nil, errors.New("missing session, specify --provider and --thread")
 	}
 	host, _ := os.Hostname()
@@ -263,14 +288,14 @@ func run(args []string) (any, error) {
 	if explicitBlock != nil {
 		block = *explicitBlock
 	} else {
-		block = terminalBlock(*provider, *thread, threads[*provider], os.Getenv("REX_BLOCK"))
+		block = terminalBlock(providerID, *thread, currentThread, os.Getenv("REX_BLOCK"))
 	}
 	if !strings.HasPrefix(block, "block:") || len(block) != 42 {
 		block = ""
 	}
 	var session sessionContext
-	err := c.request("/api/tracking/context", map[string]string{
-		"block_id": block, "run_id": os.Getenv("REX_BOARD_RUN_ID"), "runtime_id": *runtimeID, "provider": *provider, "provider_session_id": *thread, "host": host, "workspace": dir,
+	err = c.request("/api/tracking/context", map[string]string{
+		"block_id": block, "run_id": os.Getenv("REX_BOARD_RUN_ID"), "runtime_id": *runtimeID, "provider": providerID, "provider_session_id": *thread, "host": host, "workspace": dir,
 	}, &session)
 	if err != nil {
 		return nil, err

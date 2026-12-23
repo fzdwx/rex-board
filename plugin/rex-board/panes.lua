@@ -1,5 +1,6 @@
 local shortcuts = require("rex-board.shortcuts")
 local panes = {}
+panes.providers = {codex = "Codex", agy = "Agy", pi = "Pi", opencode = "OpenCode"}
 local selections = {}
 local changes = {}
 
@@ -104,7 +105,7 @@ end
 -- A terminal binding can outlive the agent and return to a shell.
 function panes.message(session, provider, text)
   local target = resolve(session.block_id)
-  if not target or (provider ~= "codex" and provider ~= "agy") then return false end
+  if not target or not panes.providers[provider] then return false end
   local sent = withSession(target.session_id, function(args)
     local function call(method, input)
       return rex.call("com.superlogical.terminal." .. method, {
@@ -124,8 +125,12 @@ function panes.message(session, provider, text)
     local process = call("process")
     local fg = process and process.foreground
     if not fg then return end
-    local executable = (fg.script or fg.path or fg.name or ""):match("([^/]+)$")
-    if executable ~= provider and executable ~= provider .. ".js" then return end
+    local path = fg.script or fg.path or fg.name or ""
+    local executable = path:match("([^/]+)$")
+    -- Pi can set its Node process title to "pi", hiding the script from Rex.
+    local piCLI = provider == "pi" and fg.name == "node" and
+      ((not fg.script and fg.argv0 == "pi") or path:match("/pi%-coding%-agent/dist/bundle/cli%.js$"))
+    if executable ~= provider and executable ~= provider .. ".js" and not piCLI then return end
     return call("input", {parts = {{paste = text}, {key = "enter"}}})
   end)
   return sent and sent.bytes_written > 0

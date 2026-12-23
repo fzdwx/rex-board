@@ -27,6 +27,8 @@ func TestReadCommentsAndDownload(t *testing.T) {
 	t.Setenv("REX_BOARD_URL", server.URL)
 	t.Setenv("CODEX_THREAD_ID", "")
 	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "")
+	t.Setenv("PI_SESSION_ID", "")
+	t.Setenv("OPENCODE_SESSION_ID", "")
 	call := func(args ...string) any {
 		t.Helper()
 		result, err := run(args)

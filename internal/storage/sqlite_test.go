@@ -33,6 +33,46 @@ func TestOpenCreatesRuntimeSessionSchema(t *testing.T) {
 	}
 }
 
+func TestMigrateRuntimeProviders(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "board.sqlite")
+	db, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := strings.Replace(schema, providerColumn, "provider TEXT NOT NULL CHECK (provider IN ('codex', 'agy'))", 1)
+	_, err = db.Exec(legacy + `
+	INSERT INTO agent_runtimes(id,provider,name,executable,host,status,created_at,updated_at)
+	VALUES('old','agy','Agy','agy','localhost','available','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
+	INSERT INTO runtime_sessions(id,runtime_id,provider_session_id,status,started_at,last_seen_at)
+	VALUES('session','old','thread','idle','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');`)
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := t.Context()
+	for _, provider := range []domain.RuntimeProvider{"pi", "opencode"} {
+		if _, err := store.RegisterRuntime(ctx, domain.AgentRuntime{Provider: provider}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var provider string
+	err = store.database.QueryRow("SELECT provider FROM agent_runtimes r JOIN runtime_sessions s ON r.id=s.runtime_id WHERE s.id='session'").Scan(&provider)
+	if err != nil || provider != "agy" {
+		t.Fatalf("old session: %s %v", provider, err)
+	}
+	if _, err := store.RegisterRuntime(ctx, domain.AgentRuntime{Provider: "unknown"}); err == nil {
+		t.Fatal("missing provider constraint")
+	}
+}
+
 func TestMigrateDropsAssignee(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "board.sqlite"))
 	if err != nil {

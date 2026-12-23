@@ -46,13 +46,16 @@ end
 
 function model.providerName(runtime)
   local provider = runtime and runtime.provider
-  return ({ codex = "Codex", agy = "Agy" })[provider] or provider
+  return panes.providers[provider] or provider
 end
 
 function model.sessionName(cache, session)
   local runtime = cache.runtimes[session.runtime_id]
   local provider = model.providerName(runtime) or "Agent"
   local name = model.line(runtime and runtime.name)
+  if runtime and runtime.host and runtime.provider and name == runtime.provider .. " · " .. runtime.host then
+    return provider .. " · " .. runtime.host
+  end
   if name == "" then return provider end
   if name:lower():find(provider:lower(), 1, true) then return name end
   return provider .. " · " .. name

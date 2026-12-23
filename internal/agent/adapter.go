@@ -33,6 +33,8 @@ func AdapterFor(provider domain.RuntimeProvider, executable string) (Adapter, er
 		return CodexAdapter{Executable: executable}, nil
 	case domain.RuntimeProviderAgy:
 		return AgyAdapter{Executable: executable}, nil
+	case domain.RuntimeProviderPi, domain.RuntimeProviderOpenCode:
+		return sessionAdapter{provider: provider, executable: defaultExecutable(executable, string(provider))}, nil
 	default:
 		return nil, fmt.Errorf("unsupported runtime provider %q", provider)
 	}
