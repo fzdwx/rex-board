@@ -67,6 +67,8 @@ type Activity struct {
 	CreatedAt string `json:"created_at"`
 }
 
+const MaxAttachmentSize = 32 << 20
+
 type Attachment struct {
 	CommentID string `json:"comment_id,omitempty"`
 	UploadID  string `json:"upload_id,omitempty"`

@@ -1,4 +1,4 @@
 interface:
   display_name: "Rex Board"
-  short_description: "Track development tasks in Rex Board"
-  default_prompt: "Use $rex-board to track this development task in the current session."
+  short_description: "Read Rex Board comments, download files and track work"
+  default_prompt: "Use $rex-board to check the latest feedback and attachments on this task and summarize what needs attention."

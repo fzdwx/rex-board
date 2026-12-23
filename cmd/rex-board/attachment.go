@@ -1,14 +1,53 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
 
 	"github.com/fzdwx/rex-board/internal/domain"
 )
+
+func (c client) download(path string, file domain.Attachment, dest string) (any, error) {
+	if file.Size < 0 || file.Size > domain.MaxAttachmentSize {
+		return nil, fmt.Errorf("invalid attachment size %d", file.Size)
+	}
+	resp, err := c.http.Get(c.base + path + "/attachments/" + url.PathEscape(file.ID))
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if err := responseError(resp); err != nil {
+		return nil, err
+	}
+
+	tmp, err := os.CreateTemp(filepath.Dir(dest), ".rex-board-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(tmp.Name())
+	hash := sha256.New()
+	size, err := io.Copy(io.MultiWriter(tmp, hash), io.LimitReader(resp.Body, file.Size+1))
+	closeErr := tmp.Close()
+	if err != nil {
+		return nil, err
+	}
+	if closeErr != nil {
+		return nil, closeErr
+	}
+	if size != file.Size || fmt.Sprintf("%x", hash.Sum(nil)) != file.SHA256 {
+		return nil, fmt.Errorf("size or SHA-256 mismatch for attachment %q", file.ID)
+	}
+	// Publish only the verified file, without replacing a concurrent download.
+	if err := os.Link(tmp.Name(), dest); err != nil {
+		return nil, err
+	}
+	return map[string]any{"path": dest, "attachment": file}, nil
+}
 
 func (c client) attach(path, file string) (domain.Attachment, error) {
 	var result domain.Attachment

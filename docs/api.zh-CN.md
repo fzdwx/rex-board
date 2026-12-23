@@ -35,6 +35,8 @@ curl http://127.0.0.1:4318/api/board
 
 GET `/api/tasks/{taskID}` 返回任务、进度、执行、会话、关系、活动和附件。操作时传当前 `revision`。版本冲突、循环依赖或手动推进父任务返回 409。
 
+按 `activity[].kind == "comment"` 筛选评论，结果按新到旧排列。`text` 是当前正文，`created_at` 是发布时间，`actor` 和 `session_id` 在有记录时标明来源。将 `attachments[].comment_id` 与评论的 `id` 匹配即可找到随评论发布的文件，纯附件评论的正文可以为空。下载时使用附件自身的 `id`。
+
 固定状态按 `todo, in_progress, in_review, blocked, done, backlog, cancelled` 排列。新建任务和子任务可传 `column_id`，允许 `todo` 或 `backlog`。默认前置在待验收时满足，关系传 `require_done: true` 可要求完成。父任务按子任务汇总，取消会递归取消未完成后代。
 
 | POST 接口 | JSON 字段 |

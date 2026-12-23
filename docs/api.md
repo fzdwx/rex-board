@@ -35,6 +35,8 @@ Read `GET /api/boards` or create a board with `POST /api/boards` and `{"value":"
 
 Read `GET /api/tasks/{taskID}` for updates, runs, links, relationships, activity and attachments. Send the latest `revision` for actions. Stale revisions, cycles and manual parent transitions return 409.
 
+Filter `activity` by `kind == "comment"` for comments in newest-first order. Each entry has the current `text`, original `created_at`, and attribution (`actor`, `session_id`) when available. Match `attachments[].comment_id` to the comment's `id`, including entries with empty text. Use the attachment's own `id` to download it.
+
 Columns follow `todo, in_progress, in_review, blocked, done, backlog, cancelled`. Create tasks and subtasks with `column_id` set to `todo` or `backlog`. Dependencies allow review by default. Send `require_done: true` to require completion. Parents follow their children. Cancelling a parent recursively cancels unfinished descendants.
 
 | POST endpoint | JSON fields |

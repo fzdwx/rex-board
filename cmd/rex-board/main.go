@@ -27,8 +27,12 @@ const usage = `rex-board [--provider codex|agy] [--runtime ID] [--thread ID] [--
   progress|review|blocked|comment TASK_ID MESSAGE
   accept TASK_ID
   show TASK_ID                    full task, feedback and history
+  comments TASK_ID                comments with their files, newest first
+  attachments TASK_ID             all task and comment files
+  download TASK_ID FILE_ID PATH   save verified bytes to a new local file
   action TASK_ID JSON              submit a revision-checked task action
-  attach TASK_ID FILE              upload a file, use - for PNG on stdin`
+  attach TASK_ID FILE              upload a file, use - for PNG on stdin
+  show, comments, attachments and download also accept RB-001 style numbers.`
 
 type client struct {
 	base string
@@ -51,11 +55,18 @@ func (c client) request(path string, input, output any) error {
 		return err
 	}
 	defer resp.Body.Close()
+	if err := responseError(resp); err != nil {
+		return err
+	}
+	return json.NewDecoder(resp.Body).Decode(output)
+}
+
+func responseError(resp *http.Response) error {
 	if resp.StatusCode/100 != 2 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 		return fmt.Errorf("%s: %s", resp.Status, body)
 	}
-	return json.NewDecoder(resp.Body).Decode(output)
+	return nil
 }
 
 type sessionContext struct {
@@ -176,7 +187,9 @@ func run(args []string) (any, error) {
 			link["url"] = c.base + link["url"]
 		}
 		return link, nil
-	case "show", "action", "attach":
+	case "show", "comments", "attachments", "download":
+		return c.readTask(args)
+	case "action", "attach":
 		if len(args) < 2 {
 			return nil, errors.New(usage)
 		}
@@ -187,9 +200,6 @@ func run(args []string) (any, error) {
 				return nil, err
 			}
 			return post(path+"/actions", a)
-		}
-		if op == "show" && len(args) == 2 {
-			return post(path, nil)
 		}
 		if op == "attach" && len(args) == 3 {
 			c.http.Timeout = 30 * time.Second

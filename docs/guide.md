@@ -159,6 +159,9 @@ The agent chooses when to submit work. The CLI reads `CODEX_THREAD_ID` or `ANTIG
 | --- | --- |
 | Inspect session and tasks | `rex-board context`, `rex-board list` |
 | Read a card, revision and review feedback | `rex-board show TASK_ID` |
+| Read comments with authors, timestamps and files | `rex-board comments RB-042` |
+| List all task and comment attachments | `rex-board attachments RB-042` |
+| Download to the CLI host | `rex-board download RB-042 FILE_ID ./sample.zip` |
 | Submit an action using the current revision | `rex-board action TASK_ID '{"revision":3,"action":"comment","value":"Retested"}'` |
 | Upload a file or stream PNG bytes | `rex-board attach TASK_ID FILE`, `rex-board attach TASK_ID - < image.png` |
 | Create a task | `rex-board create fix-search "Fix search" "Test Chinese keywords"` |
@@ -171,6 +174,10 @@ The agent chooses when to submit work. The CLI reads `CODEX_THREAD_ID` or `ANTIG
 | Report progress | `rex-board progress TASK_ID "Found the cause"` |
 | Report a blocker or add a comment | `rex-board blocked TASK_ID "Waiting for access"` or `rex-board comment TASK_ID "Checking"` |
 | Submit for review | `rex-board review TASK_ID "Fixed and tested"` |
+
+The four read commands accept display numbers without session registration. For writes, use the internal `id` from `show`. Comments appear newest first. Replace `FILE_ID` with the matching comment's `attachments[].id` or match `comment_id` in the full list. Choose a new path in an existing directory. The CLI verifies size and SHA-256 before publishing the file.
+
+The [Rex Board skill](../skills/rex-board/SKILL.md) covers resuming work, handling feedback and files, reporting blockers, submitting for review and addressing returned work.
 
 Use a distinct request key per task in a session. Use `--project NAME` before `create`, `draft`, `track` or `list`. Retry with the same key, project, title, description and files (same names, contents and order) to retrieve the original record. The compatibility command `track` reuses the current run’s task when available and otherwise behaves like `create`. Run `rex-board --help` for all commands.
 

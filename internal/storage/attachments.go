@@ -13,7 +13,7 @@ import (
 	"github.com/fzdwx/rex-board/internal/domain"
 )
 
-const MaxUpload = 32 << 20
+const MaxUpload = domain.MaxAttachmentSize
 
 func (s *Store) Upload(ctx context.Context, id string, revision int64, name string, body io.Reader) (domain.Attachment, error) {
 	return s.UploadAs(ctx, id, revision, name, body, "api")

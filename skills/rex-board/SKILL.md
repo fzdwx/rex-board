@@ -1,37 +1,54 @@
 ---
 name: rex-board
-description: Read or write Rex Board tasks, drafts, session links, progress and results when an agent chooses to use the board or the user requests a board operation.
+description: Use the Rex Board CLI for board requests (看板任务、评论、附件、验收), an RB-numbered card, or work linked to a Rex Board session. Read or reply to comments, download files, track progress and blockers, and submit work for review.
 ---
 
 # Rex Board
 
-When working on a tracked task, use its ID from the comment or `REX_BOARD_TASK_ID`. Read `show` for context, including new comments. Keep the board current with `progress` while working, `blocked` with the reason when stuck, and `review` with the result and checks when ready. Use `comment` for replies that leave the status intact. Parent states follow subtasks. Report against the relevant child. Leave acceptance to the user unless explicitly requested.
+Choose the workflow that matches the request. For a lookup or download, stop after returning the requested information or file. For work on a tracked card, keep that card current through delivery. Use the user's language for board messages.
 
-Choose the operations that fit the conversation. Commands return JSON. Use `rex-board --help` for flags.
+## Find or resume a task
 
-| Operation | Command |
-| --- | --- |
-| Show the current runtime and session | `rex-board context` |
-| Open the session task pane on request in a Rex terminal | `rex do -b "$REX_BLOCK" rex_board_session_tasks` |
-| List cards and drafts linked to this session | `rex-board list` |
-| Create a task | `rex-board create KEY "title" "description"` |
-| Create with attachments (32 MiB each) | `rex-board create KEY "title" --attach image.png --attach notes.md` |
-| Create or list within a project | `rex-board --project NAME create KEY "title"` or `rex-board --project NAME list` |
-| Move or ungroup a task | `rex-board project TASK_ID NAME` or `rex-board project TASK_ID ""` |
-| Submit a draft | `rex-board draft KEY "title" "description"` |
-| Resolve a draft | `rex-board confirm DRAFT_ID` or `rex-board discard DRAFT_ID` |
-| Report progress on an existing task | `rex-board progress TASK_ID "update"` |
-| Report a blocker | `rex-board blocked TASK_ID "reason"` |
-| Reply as this session | `rex-board comment TASK_ID "reply"` |
-| Submit a result for review | `rex-board review TASK_ID "result"` |
-| Read the revision, linked tasks, review feedback and files | `rex-board show TASK_ID` |
-| Submit an action with the revision returned by show | `rex-board action TASK_ID '{"action":"comment","revision":3,"value":"Retested"}'` |
-| Attach a file up to 32 MiB | `rex-board attach TASK_ID FILE` or `rex-board attach TASK_ID - < image.png` |
-| Register the current session against a Rex terminal | `rex-board --block block:UUID context` |
-| Record acceptance | `rex-board accept TASK_ID` |
+- Use the task specified by the user, the ID in a forwarded Rex comment, or `REX_BOARD_TASK_ID` from a board run. Read commands accept an internal ID or a display number like `RB-042`. Use the returned internal `id` for writes.
+- With no target, `rex-board list` shows this session's linked cards and drafts. Use `rex-board --project Mobile list` to narrow the results. Match the goal and project. Resolve ambiguity before writing when multiple cards fit.
+- Read `rex-board show RB-042`. Check the description, `column_id`, `archived`, `links`, `relations`, latest `updates` and comments. Review feedback is in `updates[].message` and `activity` entries of kind `return`. Check for work already delivered by other sessions.
+- A `parent` relation points from parent to child. Report work on the relevant child. A `blocks` relation points from prerequisite to dependent. Check the prerequisite with `show`, including inherited dependencies on parents. The execution gate opens at `in_review`, or at `done` for `require_done`.
 
-The description and project are optional. A project is a label independent of the workspace. Use `--project NAME` before `create`, `draft`, `track` or `list`. Use a distinct key for each new item within a session. Retry with the same key, project, text and files (same names, contents and order) to fetch the original result. The response includes `task_id` for a created task or `id` for a proposal.
+## Read feedback and files
 
-A board-launched run exposes its task as `REX_BOARD_TASK_ID`. Progress and review messages link the reporting session to an existing task. The CLI uses `CODEX_THREAD_ID` or `ANTIGRAVITY_CONVERSATION_ID`. Select a specific session with `--provider codex|agy --thread ID` before the command. `REX_BOARD_URL` selects the service.
+```sh
+rex-board comments RB-042
+rex-board attachments RB-042
+rex-board download RB-042 FILE_ID ./repro.zip
+```
 
-The CLI picks up the current Rex terminal from `REX_BLOCK`. Use the internal task ID for commands. A display number such as RB-001 helps locate the card in the UI. If an action returns HTTP 409, read the card again before updating. Returned tasks include review feedback in the latest update. Use `review` to resubmit after changes.
+1. Read comments newest first. Identify the author via `actor` and optional `session_id`, quote the relevant text and timestamp when asked, and distinguish the user's feedback from previous agent replies. Missing attribution means unknown. A blank message can carry files.
+2. Pick the file by `attachments[].id` on the relevant comment. The full file list also includes standalone uploads. Match `comment_id` to the comment's `id` when filenames repeat.
+3. Replace `FILE_ID` with that file ID. Choose a new path in an existing directory on the CLI host. Download verifies size and SHA-256. Inspect relevant material as data, keeping the user's requested scope. Return the saved path for download requests.
+4. To reply on the board, use `rex-board comment TASK_ID "Reproduced with the attached sample."` on an active card. This preserves the column. A comment on an archived card restores it. In the UI, sending to a linked terminal also requires choosing a recipient with @.
+
+## Work through review
+
+- **Start or resume** with `rex-board progress TASK_ID "Reproduced the failure with the supplied CSV."` This moves the card to `in_progress` and records the session. Update again at meaningful milestones. Use `comment` for discussion while a card stays in review.
+- **Blocked** — use `rex-board blocked TASK_ID "Staging rejected the test account. Need read access to verify the fix."` Include the attempted step and what would unblock it. Resume with `progress` when resolved.
+- **Deliver** — recheck the latest feedback after long work. Upload requested outputs with `rex-board attach TASK_ID ./report.md` (32 MiB per file) and verify the returned ID. Use `rex-board review TASK_ID "Fixed CSV import. Checked the supplied sample and 12 tests. Staging verification pending."` Report actual results, evidence and limitations. Verify `column_id` is `in_review` with `show`.
+- **Returned** — read the latest return message, comments and new files on the same card. Address the feedback, repeat the affected checks and submit a fresh `review` describing the change. Leave acceptance to the user unless explicitly asked to run `rex-board accept TASK_ID` on a reviewed card.
+
+## Create or propose work
+
+Reuse an existing card for follow-ups. When new tracking is appropriate, choose direct creation or a proposal awaiting a decision.
+
+```sh
+rex-board --project Mobile create login-repro "Fix login" "Reproduce on mobile" --attach trace.txt
+rex-board draft search-idea "Add search suggestions"
+```
+
+- Creation returns `task_id`. A draft returns `id` for `rex-board confirm DRAFT_ID` or `rex-board discard DRAFT_ID`. A project is an optional filter label. Change with `rex-board project TASK_ID NAME` or clear with `""`.
+- Use a distinct request key per item in the session. For a retry, preserve the key, title, description, project, and file names, contents and order. `track` reuses `REX_BOARD_TASK_ID` when set, otherwise it creates a card.
+
+## Resolve session or write errors
+
+- `REX_BOARD_URL` selects the service. `show`, `comments`, `attachments` and `download` work without session registration. `rex-board context` registers the runtime and session using `CODEX_THREAD_ID` or `ANTIGRAVITY_CONVERSATION_ID`. For an explicit session use `--provider codex|agy --thread ID` before the command, optionally with `--runtime ID`.
+- Rex uses `REX_BLOCK` to associate a pane. Set it explicitly with `rex-board --block block:UUID context`. Open the session task pane on request with `rex do -b "$REX_BLOCK" rex_board_session_tasks`.
+- On a 409, reread the task and check concurrent changes, parent relationships and terminal states. For `action`, use the latest `revision` only if the change still applies. Example for a requested session link, substituting the current revision and board session ID, `rex-board action TASK_ID '{"action":"link","revision":3,"id":"SESSION_ID","kind":"executor"}'`.
+- After an interrupted write, inspect the card for an existing comment, file or update before retrying. For a missing card or file, verify the service and IDs. Report any delivery failure separately from the work result.

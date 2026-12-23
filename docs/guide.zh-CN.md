@@ -159,6 +159,9 @@ Agent 自行决定何时提交任务和更新。CLI 读取 `CODEX_THREAD_ID` 或
 | --- | --- |
 | 查询会话与任务 | `rex-board context`、`rex-board list` |
 | 查询卡片详情、版本和退回意见 | `rex-board show TASK_ID` |
+| 查看评论、作者、时间和随评论发布的文件 | `rex-board comments RB-042` |
+| 列出任务和评论的全部附件 | `rex-board attachments RB-042` |
+| 下载到运行 CLI 的机器 | `rex-board download RB-042 FILE_ID ./sample.zip` |
 | 按当前版本提交操作 | `rex-board action TASK_ID '{"revision":3,"action":"comment","value":"已复测"}'` |
 | 上传文件或 PNG 数据流 | `rex-board attach TASK_ID FILE`、`rex-board attach TASK_ID - < image.png` |
 | 直接创建任务 | `rex-board create fix-search "修复搜索" "验证中文关键字匹配"` |
@@ -171,6 +174,10 @@ Agent 自行决定何时提交任务和更新。CLI 读取 `CODEX_THREAD_ID` 或
 | 更新已有卡片 | `rex-board progress TASK_ID "已定位问题"` |
 | 回报阻塞或留言 | `rex-board blocked TASK_ID "等待权限"` 或 `rex-board comment TASK_ID "正在确认"` |
 | 提交结果供验收 | `rex-board review TASK_ID "已修复，回归测试通过"` |
+
+查询详情、评论、附件和下载时可以直接用看板编号，无需登记会话。写入时用 `show` 返回的内部 `id`。评论按新到旧排列。下载时用对应评论的 `attachments[].id` 替换 `FILE_ID`，也可以在全部附件中按 `comment_id` 匹配。目标目录需已存在，CLI 校验大小和 SHA-256 后才保存到新文件。
+
+[Rex Board Skill](../skills/rex-board/SKILL.md) 包含接手任务、处理评论与附件、回报阻塞、提交验收和退回重做的工作流。
 
 同一会话内的不同任务使用不同的请求键。在 `create`、`draft`、`track` 或 `list` 之前加 `--project 名称` 可以指定项目。重试时复用原请求键、项目、标题和描述，按原顺序提供同名且内容相同的附件，即可取回原记录。兼容命令 `track` 优先复用当前 Run 的任务，独立使用时等价于 `create`。执行 `rex-board --help` 查看全部命令。
 
