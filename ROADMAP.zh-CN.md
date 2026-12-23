@@ -1,6 +1,6 @@
 # Rex Board 产品路线图
 
-[English](ROADMAP.md) · [使用指南](README.zh-CN.md)
+[English](ROADMAP.md) · [使用指南](docs/guide.zh-CN.md)
 
 Rex 原生 Block 面向单人、多设备使用。中心 Go 服务管理 SQLite 和附件目录。所有看板共用 ETA 的七个固定状态，项目是可选筛选条件，与仓库、目录和 Worktree 解耦。一个任务可关联多个 Codex 或 Agy 会话，同一会话也可跨任务复用。Agent 自行决定何时建卡和汇报。任务进度和单次执行状态分别记录。
 

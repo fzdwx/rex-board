@@ -1,6 +1,6 @@
 # Rex Board roadmap
 
-[简体中文](ROADMAP.zh-CN.md) · [User guide](README.md)
+[简体中文](ROADMAP.zh-CN.md) · [User guide](docs/guide.md)
 
 Rex Board runs inside Rex. A single Go service owns SQLite and the attachment directory. Boards share ETA’s seven fixed statuses. Projects are optional filters across cards, independent of Git and working directories. A Codex or Agy session can span many tasks and a task can involve several sessions. Agents decide when to report progress. A run and a task have separate lifecycles.
 
