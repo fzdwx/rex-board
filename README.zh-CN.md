@@ -163,7 +163,11 @@ rex capture -b BLOCK_ID --trim
 
 评论默认保存在看板。点 **@** 或在输入框按 **Ctrl+G** 选择一个已绑定的会话，发送时会同时向当前 Codex 或 Agy 终端提交评论和任务编号。提交失败时保留评论并提示。时间线显示用户、系统、API 或 Agent 及会话短 ID，旧记录缺少作者时显示「作者未知」。
 
-若想在详情中直接粘贴 Finder 文件，可在 Mac 本机运行 `bash scripts/install-mac-clipboard.command` 安装可选桥接。该脚本备份本机 Rex 配置，绑定 **⌘V** 并重载，依赖 Mac 本机执行剪贴板脚本。
+在运行 Rex 的 Mac 上打开「终端」，从仓库根目录执行 `bash scripts/install-mac-clipboard.command --with-session`，同时安装 **⌘V** 粘贴和 **Ctrl+Shift+J** 会话任务。只安装粘贴功能时省略 `--with-session`。
+
+如果仓库在远程服务器上，在仓库根目录运行 `bash scripts/install-mac-clipboard.command --bundle > RexBoard-Mac.sh`，把生成的单个文件下载到 Mac。在 Mac 本机「终端」输入 `/bin/bash`（末尾留一个空格），将下载的文件拖入终端并按回车。
+
+安装程序先备份本机配置。检测到 Rex CLI 时会检查配置，检查出错会恢复备份。若提示手动重载，在 Mac 的 Rex 中按 **⌘⇧P** 执行 **Reload Config**。
 
 在 Finder 复制文件或文件夹，回到任务详情按 **⌘V**。文件夹自动打包成 ZIP，截图以 PNG 上传。每个文件或压缩包上限为 32 MiB，上传后立即成为任务附件，评论另按 Enter 发送。上传时请保持当前任务打开。可用 **F** 查看、下载或删除附件。也可运行 `bash scripts/copy-image.sh` 把图片转成 PNG 数据 URL，再粘贴到详情中。
 

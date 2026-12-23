@@ -1,31 +1,69 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
+
+# Bundle the canonical session shortcut with the clipboard installer for offline use.
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+shortcuts="$script_dir/../plugin/rex-board/shortcuts.lua"
+case "${1:-}" in
+  --bundle)
+    test -r "$shortcuts" || { echo "Run --bundle from the rex-board checkout." >&2; exit 1; }
+    echo '#!/bin/bash'
+    echo 'set -euo pipefail'
+    echo 'umask 077'
+    echo "write_shortcuts() { cat <<'SHORTCUTS_LUA'"
+    cat "$shortcuts"
+    echo 'SHORTCUTS_LUA'
+    echo '}'
+    echo 'install_session=yes'
+    sed -n '/^# Start installer/,$p' "$0"
+    exit 0
+    ;;
+  --with-session)
+    test -r "$shortcuts" || { echo "Missing $shortcuts" >&2; exit 1; }
+    write_shortcuts() { cat "$shortcuts"; }
+    install_session=yes
+    ;;
+  "") install_session=no ;;
+  *) echo "Usage: bash $0 [--with-session | --bundle]" >&2; exit 1 ;;
+esac
+
+# Start installer
 if [[ "$(uname -s)" != Darwin ]]; then
-  echo "Run this installer on the Mac running Rex." >&2
+  echo "请在 Mac 本机打开「终端」运行。当前机器是 $(uname -s)。 / Run in Terminal on your Mac." >&2
   exit 1
 fi
-export PATH="/usr/local/bin:/opt/homebrew/bin:$PATH"
+
+# MacOS/Rex may be the GUI executable on case-insensitive volumes.
+export PATH="$PATH:/usr/local/bin:/opt/homebrew/bin:$HOME/.local/bin"
 rex_cli="$(command -v rex || true)"
 if [[ -z "$rex_cli" ]]; then
-  for binary in /Applications/Rex.app/Contents/{MacOS,Resources}/rex "$HOME"/Applications/Rex.app/Contents/{MacOS,Resources}/rex; do
-    if [[ -x "$binary" ]]; then rex_cli="$binary"; break; fi
+  for binary in /Applications/Rex.app/Contents/Resources/rex "$HOME/Applications/Rex.app/Contents/Resources/rex"; do
+    if [[ -x "$binary" && -f "$binary" ]]; then rex_cli="$binary"; break; fi
   done
 fi
-if [[ -z "$rex_cli" ]]; then
-  echo "Install the Rex CLI from Rex for Mac first." >&2
-  exit 1
-fi
-config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/rex"
+
+config="${REX_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/rex/init.lua}"
+config_dir="$(dirname "$config")"
 mkdir -p "$config_dir"
+config_dir="$(cd "$config_dir" && pwd)"
+entry="$(basename "$config")"
 cd "$config_dir"
-backup="$(mktemp -d "$config_dir/board-backup.XXXXXXXX")"
 module=rex-board-clipboard.lua
-for file in init.lua "$module"; do
+files=("$entry" "$module")
+if [[ "$install_session" == yes ]]; then
+  mkdir -p rex-board
+  files+=(rex-board/shortcuts.lua)
+fi
+backup="$(mktemp -d "$config_dir/board-backup.XXXXXXXX")"
+mkdir -p "$backup/rex-board"
+for file in "${files[@]}"; do
   if [[ -f "$file" ]]; then cp -p "$file" "$backup/$file"; fi
 done
+
 rollback() {
-  for file in init.lua "$module"; do
+  echo "安装失败，正在恢复配置 / Restoring configuration from $backup" >&2
+  for file in "${files[@]}"; do
     if [[ -f "$backup/$file" ]]; then
       cp -p "$backup/$file" "$file"
     else
@@ -34,6 +72,9 @@ rollback() {
   done
 }
 trap rollback EXIT
+if [[ "$install_session" == yes ]]; then
+  write_shortcuts > rex-board/shortcuts.lua
+fi
 cat > "$module" <<'LUA'
 -- Runs on the Mac only when Paste is pressed. Read typed file URLs, never
 -- interpret clipboard text as a path. Prefer text over images in rich text.
@@ -155,10 +196,26 @@ rex.action {name = "rex_board_paste", title = "Rex Board · Paste", run = paste}
 rex.bind("cmd+v", "rex_board_paste")
 LUA
 
-if ! grep -Fqx 'require("rex-board-clipboard")' init.lua 2>/dev/null; then
-  printf '\nrequire("rex-board-clipboard")\n' >> init.lua
+touch "$entry"
+if ! grep -Eq "^[[:space:]]*require[[:space:]]*[(]?[[:space:]]*['\"]rex-board-clipboard['\"]" "$entry"; then
+  printf '\nrequire("rex-board-clipboard")\n' >> "$entry"
 fi
-"$rex_cli" config check "$config_dir/init.lua"
-"$rex_cli" config reload
+if [[ "$install_session" == yes ]] &&
+   ! grep -Eq "^[[:space:]]*require[[:space:]]*[(]?[[:space:]]*['\"]rex-board[.]shortcuts['\"]" "$entry"; then
+  printf '\nrequire("rex-board.shortcuts").register({locale = "zh-CN"})\n' >> "$entry"
+fi
+
+if [[ -n "$rex_cli" ]]; then
+  "$rex_cli" config check "$config_dir/$entry"
+fi
 trap - EXIT
-printf 'Rex Board · ⌘V 已启用 / Paste enabled. Backup: %s\n' "$backup"
+printf '已写入 / Installed: %s\n备份 / Backup: %s\n' "$config_dir/$entry" "$backup"
+if [[ -n "$rex_cli" ]] && "$rex_cli" --autostart=false config reload; then
+  echo "已重载 / Reloaded."
+else
+  echo "请在 Mac 的 Rex 命令面板执行 Reload Config。 / Run Reload Config in Rex on this Mac."
+fi
+echo "⌘V  粘贴附件 / Paste attachments"
+if [[ "$install_session" == yes ]]; then
+  echo "Ctrl+Shift+J  会话任务 / Session tasks"
+fi

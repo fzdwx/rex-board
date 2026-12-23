@@ -163,7 +163,11 @@ Click **+ File** or press **Ctrl+O** in the editor. Rex forwards a task-specific
 
 By default comments stay on the board. Click **@** or press **Ctrl+G** to select a linked terminal. Posting then also submits the comment and task reference to Codex or Agy. The comment stays saved if delivery fails. The timeline shows User, System, API or an agent with a short session ID. Older records without attribution show Unknown author.
 
-For direct Finder paste, run `bash scripts/install-mac-clipboard.command` on the Mac running Rex. This optional bridge backs up the local configuration, binds **⌘V** and reloads the client configuration. It requires local execution of the clipboard script on macOS.
+Open Terminal on the Mac running Rex. From the repository root, run `bash scripts/install-mac-clipboard.command --with-session` to install both **⌘V** for paste and **Ctrl+Shift+J** for session tasks. Omit `--with-session` for paste alone.
+
+If the repository is on a remote server, run `bash scripts/install-mac-clipboard.command --bundle > RexBoard-Mac.sh` at the repository root and download the single file to your Mac. In Terminal on the Mac, type `/bin/bash` followed by a space, drag the downloaded file into Terminal and press Return.
+
+The installer backs up the local configuration. When the Rex CLI is available it checks the configuration and restores the backup if validation fails. If prompted to reload manually, press **⌘⇧P** in Rex on the Mac and run **Reload Config**.
 
 Copy files or folders in Finder and press **⌘V** in task details. Folders upload as ZIP archives and screenshots as PNG images. Each file or archive can be up to 32 MiB. Keep the task open during upload. Attachments are saved immediately. Press Enter to send the comment and **F** to view, download or remove attachments. You can also run `bash scripts/copy-image.sh` to convert an image to a PNG data URL and paste it in task details.
 
