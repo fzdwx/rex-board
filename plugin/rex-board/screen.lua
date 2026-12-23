@@ -2,13 +2,14 @@ local i18n = require("rex-board.i18n")
 local screen = {}
 screen.__index = screen
 
--- Rex resolves these palette entries on each draw, including cached styles.
+-- Rex ramps from background (232) toward foreground (255) in both schemes.
+-- Keep light surfaces near the background. Rex resolves cached styles on draw.
 local surfaces = {
-  lane = { light = 254, dark = 234 },
-  input = { light = 253, dark = 235 },
-  tint = { light = 252, dark = 237 },
-  selection = { light = 250, dark = 239 },
-  shadow = { light = 249, dark = 240 },
+  lane = { light = 232, dark = 234 },
+  input = { light = 233, dark = 235 },
+  tint = { light = 234, dark = 237 },
+  selection = { light = 236, dark = 239 },
+  shadow = { light = 238, dark = 240 },
 }
 
 local colors = {

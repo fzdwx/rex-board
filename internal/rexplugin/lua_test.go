@@ -147,22 +147,30 @@ require("rex-board.shortcuts").register({api_url = %q, locale = "en"})`, api.URL
 	screen("In review")
 
 	// Change the host theme on the same block so cached styles must adapt.
-	setTheme := func(scheme, background string) {
+	setTheme := func(scheme string, backgrounds ...string) {
 		t.Helper()
 		vt := append([]string{"capture", "--format=vt", "--trim"}, target...)
 		payload := fmt.Sprintf("{\"scheme\":%q}", scheme)
 		rex(append(append([]string{"block", "call"}, target...), "set_theme", payload)...)
-		waitFor("\x1b[48;5;"+background+"m", vt...)
+		for _, bg := range backgrounds {
+			waitFor("\x1b[48;5;"+bg+"m", vt...)
+		}
 		frame := rex(vt...)
+		// The upper half of Rex's grayscale ramp is close to the text color.
+		for bg := 244; bg <= 255; bg++ {
+			if strings.Contains(frame, fmt.Sprintf("48;5;%dm", bg)) {
+				t.Fatalf("low-contrast Rex background %d in %s mode", bg, scheme)
+			}
+		}
 		if strings.Contains(frame, "38;2;") || strings.Contains(frame, "48;2;") {
 			t.Fatalf("board overrides Rex palette in %s mode", scheme)
 		}
 	}
-	setTheme("dark", "234")
-	setTheme("light", "254")
+	setTheme("dark", "237", "234", "235")
+	setTheme("light", "232", "233", "234")
 	keys("t")
-	waitFor("\x1b[48;5;254m", append([]string{"capture", "--format=vt", "--trim"}, target...)...)
-	setTheme("dark", "234")
+	waitFor("\x1b[48;5;232m", append([]string{"capture", "--format=vt", "--trim"}, target...)...)
+	setTheme("dark", "237", "234", "235")
 	keys("y")
 	resize(210, 45)
 	screen("Blocked")
@@ -421,7 +429,7 @@ require("rex-board.shortcuts").register({api_url = %q, locale = "en"})`, api.URL
 	}
 	resize(78, 44)
 	screen("Edited ticket")
-	setTheme("light", "252")
+	setTheme("light", "234")
 	setTheme("dark", "237")
 	detail := target
 	target = main
@@ -656,7 +664,7 @@ require("rex-board.shortcuts").register({api_url = %q, locale = "en"})`, api.URL
 	screen("Linked title")
 	screen("Mobile")
 	screen("Checking layout")
-	setTheme("light", "253")
+	setTheme("light", "233")
 	setTheme("dark", "235")
 	keys("/", "s", "i", "d", "e", "enter")
 	screen("1 / 1")
