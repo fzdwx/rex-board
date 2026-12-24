@@ -171,6 +171,7 @@ return {
   progress = "%d / %d done",
   synced = "Synced %s",
   syncing = "Syncing",
+  redrawing = "Redrawing board…",
   stale = "%s · Last snapshot",
   columns = "Columns",
   selectTask = "Select",

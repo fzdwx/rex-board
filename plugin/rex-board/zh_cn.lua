@@ -171,6 +171,7 @@ return {
   progress = "%d / %d 完成",
   synced = "已同步 %s",
   syncing = "正在同步",
+  redrawing = "正在重新绘制看板…",
   stale = "%s · 显示上次数据",
   columns = "切列",
   selectTask = "选任务",

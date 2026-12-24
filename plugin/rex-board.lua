@@ -2,9 +2,23 @@ local clipboard = require("rex-board.clipboard")
 local api = require("rex-board.api")
 local i18n = require("rex-board.i18n")
 local model = require("rex-board.model")
-local draw = require("rex-board.view")
+local drawView = require("rex-board.view")
 local panes = require("rex-board.panes")
 local input = require("rex-board.input")
+
+-- Rex interrupts a timed-out draw and stops the block after three consecutive
+-- timeouts. Complete one cheap frame before the next timer retries the view.
+local function draw(block, frame)
+  local cache = block.cache
+  if cache.drawing then
+    cache.hits, cache.regions = nil, nil
+    frame:print(1, 1, i18n.messages(block.state.locale).redrawing)
+  else
+    cache.drawing = true
+    drawView(block, frame)
+  end
+  cache.drawing = nil
+end
 
 -- Rex draws after the event handler returns. Let it present the cached board
 -- before starting the synchronous HTTP request, even on a slow connection.
@@ -100,7 +114,7 @@ local function register(flavor, title)
     key = input.key,
     on = { paste = input.paste, mouse = input.mouse, focus = focus },
     methods = {
-      ping = function() return { ok = true, version = "rex-board-lua/0.19.1" } end,
+      ping = function() return { ok = true, version = "rex-board-lua/0.19.2" } end,
       clipboard_upload = clipboard.method,
       status = function(block)
         local session = rex.session.view {}
